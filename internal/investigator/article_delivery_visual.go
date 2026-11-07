@@ -88,7 +88,7 @@ type deliveryVisualAllowance struct {
 }
 
 func (s *session) deliveryVisuals() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV6 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV7 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV6 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV7 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14)
 }
 
 // A syntactically valid prose save survives a malformed optional sidecar.
@@ -201,7 +201,7 @@ func (s *session) deliveryVisualAllowance(ctx context.Context, a domain.Article)
 }
 
 func deliveryVisualLimits(revision string) (int, int) {
-	if revision == domain.ArticleDeliveryV8 || revision == domain.ArticleDeliveryV9 || revision == domain.ArticleDeliveryV10 || revision == domain.ArticleDeliveryV11 || revision == domain.ArticleDeliveryV12 || revision == domain.ArticleDeliveryV13 {
+	if revision == domain.ArticleDeliveryV8 || revision == domain.ArticleDeliveryV9 || revision == domain.ArticleDeliveryV10 || revision == domain.ArticleDeliveryV11 || revision == domain.ArticleDeliveryV12 || revision == domain.ArticleDeliveryV13 || revision == domain.ArticleDeliveryV14 {
 		// The physical-image, elapsed-time and prose reserves remain unchanged.
 		return 8, 24
 	}
@@ -362,14 +362,23 @@ func (s *session) captureDeliveryVisual(ctx context.Context, key string, req del
 	}
 	var singleOriginal media.Window
 	singleFollowup := false
+	listOriginal := w
+	completeQuestion := req.Question
+	if s.deliveryListComparison() && !overview && !req.Detail && req.RefineFrom == "" && req.Crop == nil && deliveryListGoal(req.Question) && !deliveryWantsComplete(req.Question) {
+		// The author's count (for example, "five goals") can imply the whole
+		// list even when the word "complete" is absent. Keep the recorded
+		// question untouched; this marker only controls bounded sampling.
+		completeQuestion += " 完整"
+	}
 	if s.deliverySingleCompleteness() && !overview && !req.Detail && req.RefineFrom == "" && req.Crop == nil && s.cp.ArticleLoop.Visual.Timeline != nil {
 		singleOriginal = w
-		w, r.LookaheadMS = deliverySingleCompletenessWindow(w, req.Question, s.snapshot.DurationMS)
+		w, r.LookaheadMS = deliverySingleCompletenessWindow(w, completeQuestion, s.snapshot.DurationMS)
 		singleFollowup = r.LookaheadMS > 0
 	}
 	if !singleFollowup && s.deliveryEfficient() && !overview && req.RefineFrom == "" && req.Crop == nil {
-		w, r.LookaheadMS = deliveryCompletenessWindow(w, req.Question, s.snapshot.DurationMS)
+		w, r.LookaheadMS = deliveryCompletenessWindow(w, completeQuestion, s.snapshot.DurationMS)
 	}
+	listFollowup := s.deliveryListComparison() && !overview && !req.Detail && req.RefineFrom == "" && req.Crop == nil && w.Count == 2 && r.LookaheadMS > 0 && deliveryListGoal(req.Question)
 	if req.Crop != nil {
 		if req.Detail {
 			return complete("use_detail_window_or_existing_pixel_crop")
@@ -437,7 +446,7 @@ func (s *session) captureDeliveryVisual(ctx context.Context, key string, req del
 	if singleFollowup && (a.FramesRemaining < 2 || a.Usage.Images+2 > deliveryVisualImages) {
 		// Never lose the original requested candidate just because the optional
 		// second frame does not fit the remaining capture or image allowance.
-		w, r.LookaheadMS, singleFollowup = singleOriginal, 0, false
+		w, r.LookaheadMS, singleFollowup, listFollowup = singleOriginal, 0, false, false
 		w.TimesMS = s.deliveryTimelineTimes(w, req.Question)
 		r.Window = w
 	}
@@ -480,6 +489,9 @@ func (s *session) captureDeliveryVisual(ctx context.Context, key string, req del
 			}
 			w.TimesMS = times
 			r.ChargedFrames = w.Count
+			r.Window = w
+		} else if listFollowup {
+			w.TimesMS = deliveryListComparisonTimes(cues, listOriginal, w, req.Question)
 			r.Window = w
 		} else if scanErr == nil && len(local) > 0 {
 			w.TimesMS = deliveryTimelineTimesForCues(cues, w, req.Question)

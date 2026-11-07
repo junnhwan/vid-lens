@@ -10,19 +10,19 @@ import (
 )
 
 func (s *session) deliveryEfficient() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14)
 }
 
 func (s *session) deliveryResilient() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14)
 }
 
 func (s *session) deliveryExpandedOverview() bool {
-	return s.cp.ArticleLoop != nil && s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14)
 }
 
 func (s *session) deliveryCaptionContext() bool {
-	return s.cp.ArticleLoop != nil && s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14)
 }
 
 func deliveryBatchTarget(outputTokens int) int {

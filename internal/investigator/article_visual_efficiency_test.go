@@ -87,6 +87,35 @@ func TestSingleCompletenessKeepsOriginalAndLooksPastEnd(t *testing.T) {
 	}
 }
 
+func TestNumberedListGoalComparesLaterBeforeCut(t *testing.T) {
+	question := "想看清学习目标幻灯片上的五条目标及配图"
+	if !deliveryListGoal(question) || !deliveryListGoal("查看 the list of goals") {
+		t.Fatal("a numbered list or explicit list did not activate completeness")
+	}
+	if deliveryWantsComplete(question) {
+		t.Fatal("older revisions must not change their keyword policy")
+	}
+	if deliveryListGoal("查看两分钟处的讲师画面") {
+		t.Fatal("a time reference should not activate list completeness")
+	}
+	original := media.Window{StartMS: 3525000, EndMS: 3580000, Count: 2, Mode: "targeted"}
+	expanded := media.Window{StartMS: 3550000, EndMS: 3610000, Count: 2, Mode: "targeted"}
+	cues := []media.VisualCue{
+		{TimeMS: 3553020, Reason: "scene", ChangeScore: 3.291, OCR: "学习目标 五条目标"},
+		{TimeMS: 3560250, Reason: "subtle_change", ChangeScore: 1.051},
+		{TimeMS: 3581750, Reason: "scene", ChangeScore: 2.778},
+	}
+	times := deliveryListComparisonTimes(cues, original, expanded, question)
+	if len(times) != 2 || times[0] < expanded.StartMS || times[0] >= original.EndMS || times[1] < original.EndMS || times[1] >= 3581750 {
+		t.Fatalf("expected a relevant original and later pre-cut candidate: %v", times)
+	}
+	cues = append(cues, media.VisualCue{TimeMS: 3565000, Reason: "scene", ChangeScore: 4})
+	times = deliveryListComparisonTimes(cues, original, expanded, question)
+	if len(times) != 2 || times[1] >= 3565000 {
+		t.Fatalf("later candidate crossed a detected cut: %v", times)
+	}
+}
+
 func TestSingleCompletenessPairUsesCurrentPolicyOnly(t *testing.T) {
 	s := &session{cp: checkpoint{ArticleLoop: &articleLoopState{
 		ReviewRevision: domain.ArticleDeliveryV11,
@@ -276,6 +305,28 @@ func TestSingleCompletenessCaptureAndBudgetFallback(t *testing.T) {
 	fallback, err := s.captureDeliveryVisual(ctx, "single-budget", req, false)
 	if err != nil || fallback.Status != "captured" || len(fallback.Frames) != 1 || fallback.ChargedFrames != 1 || fallback.LookaheadMS != 0 {
 		t.Fatalf("optional follow-up consumed the remaining original frame: %+v %v", fallback, err)
+	}
+}
+
+func TestNumberedListCaptureKeepsPriorPolicyFrozen(t *testing.T) {
+	s := loopFixture(t, func(http.ResponseWriter, *http.Request) { t.Error("no model call expected") }, domain.CurrentArticleDelivery)
+	ctx := context.Background()
+	s.snapshot.DurationMS = 6000
+	if _, err := s.engine.Store.Pool.Exec(ctx, "UPDATE source_snapshots SET duration_ms=6000 WHERE id=$1", s.snapshot.ID); err != nil {
+		t.Fatal(err)
+	}
+	visualVideo(t, s)
+	s.cp.ArticleLoop.Visual.Timeline = &media.VisualTimeline{DurationMS: 6000}
+	req := deliveryVisualRequest{Key: "goals", Question: "查看五条学习目标", StartMS: 0, EndMS: 3000, Count: 2}
+	r, err := s.captureDeliveryVisual(ctx, "new-list", req, false)
+	if err != nil || r.Status != "captured" || r.LookaheadMS != 3000 || len(r.Frames) != 2 || r.RequestedRange.EndMS != req.EndMS {
+		t.Fatalf("numbered list was not followed up: %+v %v", r, err)
+	}
+	s.cp.ArticleLoop.ReviewRevision = domain.ArticleDeliveryV13
+	req.Key = "old-goals"
+	old, err := s.captureDeliveryVisual(ctx, "old-list", req, false)
+	if err != nil || old.Status != "captured" || old.LookaheadMS != 0 || old.Window.EndMS != req.EndMS {
+		t.Fatalf("V13 list sampling changed: %+v %v", old, err)
 	}
 }
 

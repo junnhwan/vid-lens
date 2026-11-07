@@ -12,15 +12,19 @@ import (
 )
 
 func (s *session) deliveryTimeline() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14)
 }
 
 func (s *session) deliveryOverviewPairs() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14)
 }
 
 func (s *session) deliverySingleCompleteness() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14)
+}
+
+func (s *session) deliveryListComparison() bool {
+	return s.cp.ArticleLoop != nil && s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14
 }
 
 func (s *session) prepareDeliveryTimeline(ctx context.Context) error {
@@ -160,6 +164,63 @@ func deliveryWantsComplete(question string) bool {
 		}
 	}
 	return false
+}
+
+func deliveryListGoal(question string) bool {
+	if deliveryWantsComplete(question) {
+		return true
+	}
+	q := strings.ToLower(strings.ReplaceAll(question, " ", ""))
+	for _, word := range []string{"清单", "列表", "list", "checklist"} {
+		if strings.Contains(q, word) {
+			return true
+		}
+	}
+	wantsItems := false
+	for _, word := range []string{"目标", "能力", "要点", "步骤", "任务", "条目", "项目", "goals", "items", "steps"} {
+		if strings.Contains(q, word) {
+			wantsItems = true
+			break
+		}
+	}
+	if !wantsItems {
+		return false
+	}
+	for _, n := range []string{"一", "二", "两", "三", "四", "五", "六", "七", "八", "九", "十", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"} {
+		for _, unit := range []string{"条", "项", "个", "goals", "items", "steps"} {
+			if strings.Contains(q, n+unit) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func deliveryListComparisonTimes(cues []media.VisualCue, original, expanded media.Window, question string) []int64 {
+	fallback := deliveryTimelineTimesForCues(cues, expanded, question)
+	if original.Count != 2 || expanded.Count != 2 || expanded.EndMS <= original.EndMS {
+		return fallback
+	}
+	// Keep a relevant candidate from the intersection with the original
+	// request, then look toward its end without crossing an observed cut.
+	intersection := original
+	intersection.StartMS = max(original.StartMS, expanded.StartMS)
+	intersection.EndMS = min(original.EndMS, expanded.EndMS)
+	intersection.Count = 1
+	first := deliveryTimelineTimesForCues(cues, intersection, question)
+	if len(first) != 1 {
+		return fallback
+	}
+	later := min(max(first[0]+15000, original.EndMS), first[0]+45000, expanded.EndMS-500)
+	for _, cue := range cues {
+		if cue.Reason == "scene" && cue.TimeMS > first[0]+1000 && cue.TimeMS <= later {
+			later = min(later, cue.TimeMS-1000)
+		}
+	}
+	if later <= first[0]+1000 {
+		return fallback
+	}
+	return []int64{first[0], later}
 }
 
 // deliverySingleCompletenessWindow keeps the original target as one candidate
