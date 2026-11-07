@@ -12,19 +12,19 @@ import (
 )
 
 func (s *session) deliveryTimeline() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17)
 }
 
 func (s *session) deliveryOverviewPairs() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17)
 }
 
 func (s *session) deliverySingleCompleteness() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17)
 }
 
 func (s *session) deliveryListComparison() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17)
 }
 
 type deliveryOverviewGroup struct {

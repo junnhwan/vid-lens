@@ -1005,6 +1005,9 @@ func (s *session) loopInput(ctx context.Context, p articleLoopCall) ([]*schema.M
 			system += "\n本轮是最后一次画面判断或截图预算已耗尽；只能使用本轮已交付的像素插图，或直接结束，不能再提出截图请求。"
 		}
 	}
+	if s.deliveryVisualRecovery() && p.Mode == "author" {
+		system += "\n演示配图应展示能帮助解释操作或结果的实际界面；仅有视频播放器的暂停封面、播放按钮或结尾状态通常不适合作为操作过程配图。收到前后候选时先判断是否为同一页，再比较哪一帧更完整。"
+	}
 	input := []*schema.Message{schema.SystemMessage(system), schema.UserMessage(string(domain.JSON(payload)))}
 	var candidatePayload map[string]any
 	if p.Mode == "review" && s.cp.ExecutionContract.Version == domain.ArticleLoopV2 {

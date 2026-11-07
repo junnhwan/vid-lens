@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -78,6 +79,7 @@ type deliveryVisualState struct {
 	FinalPassStarted   bool                   `json:"final_pass_started,omitempty"`
 	FinalPassStartSlot int                    `json:"final_pass_start_slot,omitempty"`
 	FinalPassStop      string                 `json:"final_pass_stop,omitempty"`
+	RecoveryFrames     []string               `json:"recovery_frames,omitempty"`
 }
 
 type deliveryVisualAllowance struct {
@@ -93,7 +95,7 @@ type deliveryVisualAllowance struct {
 }
 
 func (s *session) deliveryVisuals() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV6 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV7 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV6 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV7 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17)
 }
 
 // A syntactically valid prose save survives a malformed optional sidecar.
@@ -206,7 +208,7 @@ func (s *session) deliveryVisualAllowance(ctx context.Context, a domain.Article)
 }
 
 func deliveryVisualLimits(revision string) (int, int) {
-	if revision == domain.ArticleDeliveryV8 || revision == domain.ArticleDeliveryV9 || revision == domain.ArticleDeliveryV10 || revision == domain.ArticleDeliveryV11 || revision == domain.ArticleDeliveryV12 || revision == domain.ArticleDeliveryV13 || revision == domain.ArticleDeliveryV14 || revision == domain.ArticleDeliveryV15 || revision == domain.ArticleDeliveryV16 {
+	if revision == domain.ArticleDeliveryV8 || revision == domain.ArticleDeliveryV9 || revision == domain.ArticleDeliveryV10 || revision == domain.ArticleDeliveryV11 || revision == domain.ArticleDeliveryV12 || revision == domain.ArticleDeliveryV13 || revision == domain.ArticleDeliveryV14 || revision == domain.ArticleDeliveryV15 || revision == domain.ArticleDeliveryV16 || revision == domain.ArticleDeliveryV17 {
 		// The physical-image, elapsed-time and prose reserves remain unchanged.
 		return 8, 24
 	}
@@ -325,6 +327,30 @@ func (s *session) deliveryFrameID(alias string, seen bool) string {
 		}
 	}
 	return ""
+}
+
+var deliveryRejectedFrameAlias = regexp.MustCompile(`"f[1-9][0-9]*"`)
+
+// A malformed save cannot persist any placements. Preserve at most two frame
+// aliases actually sent on that failed call for the already-required repair
+// call; never trust arbitrary aliases in the unparsed model output and never
+// repeat the same recovery frame indefinitely.
+func (s *session) recoverRejectedDeliveryPixels(p articleLoopCall, raw []byte) {
+	l := s.cp.ArticleLoop
+	added := 0
+	for _, token := range deliveryRejectedFrameAlias.FindAll(raw, -1) {
+		alias := string(token[1 : len(token)-1])
+		id := s.deliveryFrameID(alias, false)
+		if id == "" || !slices.Contains(p.Frames, id) || slices.Contains(l.Visual.RecoveryFrames, id) {
+			continue
+		}
+		l.NextFrames = appendUnique(l.NextFrames, id)
+		l.Visual.RecoveryFrames = appendUnique(l.Visual.RecoveryFrames, id)
+		added++
+		if added == 2 {
+			break
+		}
+	}
 }
 
 func (s *session) rememberDeliveryVisual(r deliveryVisualRecord) {
@@ -699,6 +725,16 @@ func (s *session) deliveryVisualFramesForCall(ctx context.Context, p *articleLoo
 	if l.Visual.PixelsClosed {
 		p.Frames = nil
 		return nil
+	}
+	if s.deliveryVisualRecovery() && !s.deliveryFinalInspectionActive() && len(l.NextFrames) == 1 && len(p.Frames) == 1 && l.NextFrames[0] == p.Frames[0] {
+		// When revisiting an earlier overview, a companion already shown in a
+		// previous stateless call must be present again for a real comparison.
+		for _, group := range deliveryOverviewGroups(l.Visual.Records, l.Frames) {
+			if group.first == p.Frames[0] && group.later != "" {
+				p.Frames = appendUnique(p.Frames, group.later)
+				break
+			}
+		}
 	}
 	usage, err := s.engine.Store.ArticleVisualUsage(ctx, s.claim.Run.ID)
 	if err != nil {

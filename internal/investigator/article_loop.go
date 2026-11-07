@@ -162,7 +162,7 @@ func (s *session) initializeArticleLoop() {
 			s.cp.ArticleLoop.ReviewRevision = s.cp.ArticleDeliveryPolicy
 			s.cp.ArticleLoop.OutputTokens = min(s.profile.MaxOutputTokens, 8192)
 			s.cp.ArticleLoop.OutputSections = 2
-			if s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV9 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV10 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV11 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV12 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV13 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV14 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV15 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV16 {
+			if s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV9 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV10 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV11 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV12 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV13 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV14 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV15 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV16 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV17 {
 				s.cp.ArticleLoop.OutputTokens = min(s.profile.MaxOutputTokens, 10000)
 				s.cp.ArticleLoop.OutputSections = deliveryBatchTarget(s.cp.ArticleLoop.OutputTokens)
 			}
@@ -514,6 +514,9 @@ func (s *session) applyLoopResponse(ctx context.Context, p articleLoopCall, msg 
 		}
 		if p.Mode == "author" {
 			s.narrowLoopAuthorFailure()
+			if s.deliveryVisualRecovery() && !s.deliveryFinalInspectionActive() && name == loopSaveTool {
+				s.recoverRejectedDeliveryPixels(p, raw)
+			}
 		}
 		return false, nil
 	}

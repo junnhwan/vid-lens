@@ -59,10 +59,11 @@ const ArticleDeliveryV14 = "delivery-first-2026-11-07-v14"
 // after the prose is complete, without rereading the full transcript.
 const ArticleDeliveryV15 = "delivery-first-2026-11-07-v15"
 const ArticleDeliveryV16 = "delivery-first-2026-11-07-v16"
-const CurrentArticleDelivery = ArticleDeliveryV16
+const ArticleDeliveryV17 = "delivery-first-2026-11-07-v17"
+const CurrentArticleDelivery = ArticleDeliveryV17
 
 func ArticleDeliveryPolicy(revision string) bool {
-	return revision == ArticleDeliveryV1 || revision == ArticleDeliveryV2 || revision == ArticleDeliveryV3 || revision == ArticleDeliveryV4 || revision == ArticleDeliveryV5 || revision == ArticleDeliveryV6 || revision == ArticleDeliveryV7 || revision == ArticleDeliveryV8 || revision == ArticleDeliveryV9 || revision == ArticleDeliveryV10 || revision == ArticleDeliveryV11 || revision == ArticleDeliveryV12 || revision == ArticleDeliveryV13 || revision == ArticleDeliveryV14 || revision == ArticleDeliveryV15 || revision == ArticleDeliveryV16
+	return revision == ArticleDeliveryV1 || revision == ArticleDeliveryV2 || revision == ArticleDeliveryV3 || revision == ArticleDeliveryV4 || revision == ArticleDeliveryV5 || revision == ArticleDeliveryV6 || revision == ArticleDeliveryV7 || revision == ArticleDeliveryV8 || revision == ArticleDeliveryV9 || revision == ArticleDeliveryV10 || revision == ArticleDeliveryV11 || revision == ArticleDeliveryV12 || revision == ArticleDeliveryV13 || revision == ArticleDeliveryV14 || revision == ArticleDeliveryV15 || revision == ArticleDeliveryV16 || revision == ArticleDeliveryV17
 }
 
 type ArticleAdvice struct {
