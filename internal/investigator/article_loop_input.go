@@ -39,6 +39,7 @@ const loopFaithfulReviewInstructions = `来源忠实按完整上下文的含义�
 const loopExtraWindowLimit = 2
 
 var errOptionalVisualPixels = errors.New("optional visual pixels unavailable")
+var errFinalVisualNoPixels = errors.New("no usable new pixels for optional final visual action")
 
 const loopArticleFirstInstructions = `正文优先，配图按信息价值选择，没有最低配图数量。优先使用能补充邻近正文的清晰板书、课件、图表、代码或实际操作画面；有人物不等于无价值，但只有人物、访谈分屏或装饰性场景不能当作解释配图。不要为了标识讲者、章节气氛或凑数量放人像。
 先判断已交付概览。原文能支撑完整文章而没有合适图时，直接以少图或无图完成；不需要为了无图额外调用模型、补免责声明或停止任务。旧稿若因少量概览写下“全片没有板书/图表/演示”之类无法证明的全片否定，删除该断言即可，不必继续取帧证明其不存在。只有来源指出具体屏幕材料或必要视觉问题时才定点view_frames，不做盲目均匀抽帧反复找图；概览之后最多两个新窗口，每次最多六帧。仍无可读材料就停止找图，继续正文与核验。确实依赖画面才能证明的关键内容仍需证据，不能用旁白编造画面或删掉必含事实。
@@ -346,6 +347,15 @@ func (s *session) prepareLoopCall(ctx context.Context) (*articleLoopCall, []*sch
 				p.Frames = append([]string{}, l.Frames[:min(4, len(l.Frames))]...)
 			}
 		}
+		if s.deliveryFinalInspection() && p.Slot == 0 && len(l.NextFrames) == 0 {
+			p.Frames = deliverySpreadFirstOverview(l.Visual.Records, p.Frames)
+		}
+		if s.deliveryFinalInspectionActive() {
+			// This is a small pixel-selection action over already saved prose,
+			// not another full transcript-writing or semantic-review pass.
+			p.Sources = nil
+			p.OutputTokens = min(p.OutputTokens, 4096)
+		}
 	}
 	if s.deliveryVisuals() && mode == "author" {
 		if err := s.deliveryVisualFramesForCall(ctx, p); err != nil {
@@ -360,10 +370,16 @@ func (s *session) prepareLoopCall(ctx context.Context) (*articleLoopCall, []*sch
 			return nil, nil, nil, err
 		}
 		p.OptionalVisualAllowed = domain.Ptr(allowance.Allowed)
+		if s.deliveryFinalInspectionActive() && s.cp.Calls-l.Visual.FinalPassStartSlot >= deliveryFinalVisualCalls-1 {
+			p.OptionalVisualAllowed = domain.Ptr(false)
+		}
 	}
 	s.articleCall = p
 	defer func() { s.articleCall = nil }()
 	for {
+		if s.deliveryFinalInspectionActive() && mode == "author" && len(p.Frames) == 0 {
+			return nil, nil, nil, errFinalVisualNoPixels
+		}
 		if (s.loopExecutableAuthorBudget() || s.deliveryNavigation()) && mode == "author" {
 			infos, err = s.loopCallTools(*p)
 			if err != nil {
@@ -378,6 +394,9 @@ func (s *session) prepareLoopCall(ctx context.Context) (*articleLoopCall, []*sch
 				}
 				if check := s.engine.Store.Check(ctx, s.claim); check != nil {
 					return nil, nil, nil, check
+				}
+				if s.deliveryFinalInspectionActive() {
+					return nil, nil, nil, errFinalVisualNoPixels
 				}
 				p.Frames = nil
 				continue
@@ -965,6 +984,25 @@ func (s *session) loopInput(ctx context.Context, p articleLoopCall) ([]*schema.M
 			}
 			payload["delivery_recovery"] = map[string]any{"max_originals": 96, "originals_this_call": len(p.Sources), "saved_draft_complete": len(p.Sections) == 0, "recommended_new_sections": 1, "recommended_content_blocks": 4, "pixels_on_demand": true}
 			system += "\n" + deliveryRecoveryInstructions
+		}
+	}
+	if s.deliveryFinalInspectionActive() && p.Mode == "author" {
+		payload["current_article"] = deliveryVisualSectionBrief(d.Article)
+		payload["draft_context_complete"] = false
+		payload["visual_followup"] = map[string]any{"remaining_actions_including_this": max(1, deliveryFinalVisualCalls-(s.cp.Calls-l.Visual.FinalPassStartSlot)), "new_search_allowed": p.OptionalVisualAllowed != nil && *p.OptionalVisualAllowed}
+		delete(payload, "canonical_locations")
+		delete(payload, "mind_map_required")
+		delete(payload, "source_index")
+		delete(payload, "original_identity_rule")
+		if budget, ok := payload["completion_budget"].(map[string]any); ok {
+			budget["instruction"] = "The complete prose and mind map are already saved. Inspect only the new pixels and section briefs. Add useful figures or finish; do not rewrite the article or reread the transcript."
+		}
+		if current, ok := payload["current_call"].(map[string]any); ok {
+			current["response_timeout_ms"] = deliveryFinalVisualTimeout.Milliseconds()
+		}
+		system = `正文和导图已完整保存。现在只判断本轮真实像素是否能帮助对应章节，不是重审正文。只按像素写图注，不推断图中未展示的内容；相邻候选需确认同页才比较完整度。已有配图标题可用于避免重复。若有用，用save_sections提交当前expected_version、sections:[]和figure_placements，图注及visible_facts只引用本轮实际fN；若没有有用画面，用finish_article立即结束。确有具体目标需要快速补看时可用view_frames，或在save_sections中附带visual_requests并设finish=false；最多还允许一次后续判断。不要重写章节、删除或排序正文，不要重读全文。`
+		if p.OptionalVisualAllowed != nil && !*p.OptionalVisualAllowed {
+			system += "\n本轮是最后一次画面判断或截图预算已耗尽；只能使用本轮已交付的像素插图，或直接结束，不能再提出截图请求。"
 		}
 	}
 	input := []*schema.Message{schema.SystemMessage(system), schema.UserMessage(string(domain.JSON(payload)))}

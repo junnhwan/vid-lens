@@ -17,14 +17,16 @@ import (
 )
 
 const (
-	deliveryVisualWindows    = 6
-	deliveryVisualFrames     = 18
-	deliveryVisualStandalone = 3
-	deliveryVisualImages     = 24
-	deliveryVisualTokens     = 120000
-	deliveryVisualBytes      = 16 << 20
-	deliveryVisualCaptureMS  = 120000
-	deliveryVisualAttemptMS  = 20000
+	deliveryVisualWindows      = 6
+	deliveryVisualFrames       = 18
+	deliveryVisualStandalone   = 3
+	deliveryVisualImages       = 24
+	deliveryVisualTokens       = 120000
+	deliveryVisualBytes        = 16 << 20
+	deliveryVisualCaptureMS    = 120000
+	deliveryVisualAttemptMS    = 20000
+	deliveryFinalVisualCalls   = 2
+	deliveryFinalVisualTimeout = 60 * time.Second
 )
 
 type deliveryVisualRequest struct {
@@ -68,11 +70,14 @@ type deliveryVisualRecord struct {
 }
 
 type deliveryVisualState struct {
-	OverviewDone    bool                   `json:"overview_done,omitempty"`
-	PixelsClosed    bool                   `json:"pixels_closed,omitempty"`
-	StandaloneSlots []int                  `json:"standalone_slots,omitempty"`
-	Records         []deliveryVisualRecord `json:"records,omitempty"`
-	Timeline        *media.VisualTimeline  `json:"timeline,omitempty"`
+	OverviewDone       bool                   `json:"overview_done,omitempty"`
+	PixelsClosed       bool                   `json:"pixels_closed,omitempty"`
+	StandaloneSlots    []int                  `json:"standalone_slots,omitempty"`
+	Records            []deliveryVisualRecord `json:"records,omitempty"`
+	Timeline           *media.VisualTimeline  `json:"timeline,omitempty"`
+	FinalPassStarted   bool                   `json:"final_pass_started,omitempty"`
+	FinalPassStartSlot int                    `json:"final_pass_start_slot,omitempty"`
+	FinalPassStop      string                 `json:"final_pass_stop,omitempty"`
 }
 
 type deliveryVisualAllowance struct {
@@ -88,7 +93,7 @@ type deliveryVisualAllowance struct {
 }
 
 func (s *session) deliveryVisuals() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV6 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV7 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV6 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV7 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15)
 }
 
 // A syntactically valid prose save survives a malformed optional sidecar.
@@ -201,11 +206,115 @@ func (s *session) deliveryVisualAllowance(ctx context.Context, a domain.Article)
 }
 
 func deliveryVisualLimits(revision string) (int, int) {
-	if revision == domain.ArticleDeliveryV8 || revision == domain.ArticleDeliveryV9 || revision == domain.ArticleDeliveryV10 || revision == domain.ArticleDeliveryV11 || revision == domain.ArticleDeliveryV12 || revision == domain.ArticleDeliveryV13 || revision == domain.ArticleDeliveryV14 {
+	if revision == domain.ArticleDeliveryV8 || revision == domain.ArticleDeliveryV9 || revision == domain.ArticleDeliveryV10 || revision == domain.ArticleDeliveryV11 || revision == domain.ArticleDeliveryV12 || revision == domain.ArticleDeliveryV13 || revision == domain.ArticleDeliveryV14 || revision == domain.ArticleDeliveryV15 {
 		// The physical-image, elapsed-time and prose reserves remain unchanged.
 		return 8, 24
 	}
 	return deliveryVisualWindows, deliveryVisualFrames
+}
+
+// Once the prose is valid, offer a small set of previously unseen temporal
+// groups to one compact author action. The writer may ask for one targeted
+// follow-up, but all ordinary image, send and deadline limits still apply.
+func (s *session) scheduleFinalVisualPass(ctx context.Context) (bool, error) {
+	l := s.cp.ArticleLoop
+	if !s.deliveryFinalInspection() || l.Visual.FinalPassStarted || l.Visual.PixelsClosed {
+		return false, nil
+	}
+	frames := deliveryFinalOverviewFrames(l.Visual.Records, l.Frames, l.SeenFrames)
+	if len(frames) < 2 {
+		return false, nil
+	}
+	stats, err := s.engine.Store.ModelExecution(ctx, s.claim.Run.ID)
+	if err != nil {
+		return false, err
+	}
+	usage, err := s.engine.Store.ArticleVisualUsage(ctx, s.claim.Run.ID)
+	if err != nil {
+		return false, err
+	}
+	run, err := s.engine.Store.Run(ctx, s.claim.Run.ID)
+	if err != nil {
+		return false, err
+	}
+	if s.cp.Calls >= l.Budget.Calls || stats.Submissions >= l.Budget.Sends || usage.Images+2 > deliveryVisualImages || usage.EstimatedTokens >= deliveryVisualTokens || usage.Bytes >= deliveryVisualBytes {
+		return false, nil
+	}
+	remainingMS := min(l.Budget.ActiveSeconds*1000-run.ActiveMS, time.Until(l.Budget.Deadline).Milliseconds())
+	averageMS := stats.ResponseMS / int64(max(1, stats.Calls))
+	if remainingMS < min(int64(180000), max(int64(60000), averageMS))+10000 {
+		return false, nil
+	}
+	remainingImages := deliveryVisualImages - usage.Images
+	if len(frames) > remainingImages {
+		keep := remainingImages
+		if keep > 0 && s.deliveryFramesArePaired(frames[keep-1], frames[keep]) {
+			keep--
+		}
+		frames = frames[:keep]
+	}
+	if len(frames) < 2 {
+		return false, nil
+	}
+	l.Visual.FinalPassStarted = true
+	l.Visual.FinalPassStartSlot = s.cp.Calls
+	l.NextFrames = append([]string{}, frames...)
+	l.Feedback = domain.JSON(map[string]any{"visual_status": "unseen_overview", "action": "Judge only these new pixels against the saved section briefs. Add useful grounded figures, request a bounded targeted view if needed, or finish immediately."})
+	return true, nil
+}
+
+func (s *session) continueFinalVisualPass(ctx context.Context) (bool, string, error) {
+	l := s.cp.ArticleLoop
+	l.NextFrames = slices.DeleteFunc(l.NextFrames, func(id string) bool { return slices.Contains(l.SeenFrames, id) })
+	if s.cp.Calls-l.Visual.FinalPassStartSlot >= deliveryFinalVisualCalls {
+		return false, "action_limit", nil
+	}
+	if len(l.NextFrames) == 0 {
+		return false, "no_fresh_followup", nil
+	}
+	if s.cp.Calls >= l.Budget.Calls {
+		return false, "call_budget", nil
+	}
+	stats, err := s.engine.Store.ModelExecution(ctx, s.claim.Run.ID)
+	if err != nil {
+		return false, "", err
+	}
+	if stats.Submissions >= l.Budget.Sends {
+		return false, "send_budget", nil
+	}
+	run, err := s.engine.Store.Run(ctx, s.claim.Run.ID)
+	if err != nil {
+		return false, "", err
+	}
+	remainingMS := min(l.Budget.ActiveSeconds*1000-run.ActiveMS, time.Until(l.Budget.Deadline).Milliseconds())
+	if remainingMS < deliveryFinalVisualTimeout.Milliseconds()+5000 {
+		return false, "time_budget", nil
+	}
+	return true, "", nil
+}
+
+func deliveryVisualSectionBrief(a domain.Article) map[string]any {
+	sections := make([]any, 0, len(a.Sections))
+	for _, section := range a.Sections {
+		var excerpt strings.Builder
+		figures := []string{}
+		for _, block := range section.Blocks {
+			if block.Type == "figure" {
+				figures = append(figures, block.Caption)
+				continue
+			}
+			if excerpt.Len() < 512 {
+				excerpt.WriteString(strings.TrimSpace(domain.BlockText(block)))
+				excerpt.WriteByte(' ')
+			}
+		}
+		text := []rune(strings.TrimSpace(excerpt.String()))
+		if len(text) > 220 {
+			text = text[:220]
+		}
+		sections = append(sections, map[string]any{"section_id": section.ID, "title": section.Title, "excerpt": string(text), "existing_figure_captions": figures})
+	}
+	return map[string]any{"title": a.Title, "sections": sections}
 }
 
 func (s *session) deliveryFrameID(alias string, seen bool) string {
@@ -518,12 +627,16 @@ func (s *session) requestDeliveryVisuals(ctx context.Context, key string, in loo
 	if len(in.VisualRequests) == 0 || receipt == nil {
 		return nil
 	}
+	if s.deliveryFinalInspectionActive() && s.cp.Calls-s.cp.ArticleLoop.Visual.FinalPassStartSlot >= deliveryFinalVisualCalls {
+		// A fresh screenshot without a remaining call to inspect it is not useful.
+		return nil
+	}
 	_, draft, err := s.loadLoopDraft(ctx)
 	if err != nil {
 		return err
 	}
 	for i, req := range in.VisualRequests[:min(2, len(in.VisualRequests))] {
-		if in.Finish {
+		if in.Finish && !s.deliveryFinalInspectionActive() {
 			break
 		} // Completion always wins over another optional search.
 		if id := receipt.Created[req.SectionID]; id != "" {

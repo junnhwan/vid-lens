@@ -203,6 +203,14 @@ func (s *session) loopCallTools(p articleLoopCall) ([]*schema.ToolInfo, error) {
 		if err != nil || p.Mode != "author" || !(s.loopExecutableAuthorBudget() || s.deliveryNavigation()) {
 			return infos, err
 		}
+		if s.deliveryFinalInspectionActive() {
+			return slices.DeleteFunc(infos, func(info *schema.ToolInfo) bool {
+				if info.Name == "view_frames" {
+					return p.OptionalVisualAllowed != nil && !*p.OptionalVisualAllowed
+				}
+				return info.Name != loopSaveTool && info.Name != loopFinishTool
+			}), nil
+		}
 		completeSources := len(p.Sources) == len(s.transcript) && len(s.transcript) > 0
 		for _, ref := range s.loopAllSourceAliases() {
 			completeSources = completeSources && slices.Contains(p.Sources, ref)

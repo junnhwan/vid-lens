@@ -55,6 +55,9 @@ func loopPayload(t *testing.T, r *http.Request) map[string]json.RawMessage {
 		if limits.Policy == streamProgressPolicy {
 			wantTimeout = 600000
 		}
+		if p["visual_followup"] != nil {
+			wantTimeout = deliveryFinalVisualTimeout.Milliseconds()
+		}
 		if err != nil || limits.Output != req.MaxTokens || limits.Timeout != wantTimeout || limits.WriteBytes != loopWriteBytes {
 			t.Error("visible call limits differ from actual provider/write limits", limits, req.MaxTokens, err)
 		}

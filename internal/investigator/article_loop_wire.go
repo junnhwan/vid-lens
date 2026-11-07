@@ -359,6 +359,9 @@ func (s *session) loopTools(review bool) ([]*schema.ToolInfo, error) {
 			if s.deliveryVisuals() && info.Name == loopSaveTool {
 				info.Desc += " 候选count为1–3，detail默认只取1帧以节省图片输入。"
 				info.Desc += " 正文先保存，再执行可选visual_requests；figure_placements可直接插图而不重发旧章。finish=true直接交付，不再找图。"
+				if s.deliveryFinalInspectionActive() {
+					info.Desc = "正文已保存。用sections:[]和figure_placements加入已见真实像素；需要进一步取帧时附带visual_requests且finish=false，不需要时finish=true。不得重写、删除或排序正文。"
+				}
 			}
 			if s.deliveryVisuals() && info.Name == "view_frames" {
 				props, _ := root["properties"].(map[string]any)

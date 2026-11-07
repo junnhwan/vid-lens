@@ -54,10 +54,14 @@ const ArticleDeliveryV13 = "delivery-first-2026-11-07-v13"
 // V14 recognizes numbered list goals and compares a bounded later state.
 // Earlier in-flight runs keep their admitted sampling behavior.
 const ArticleDeliveryV14 = "delivery-first-2026-11-07-v14"
-const CurrentArticleDelivery = ArticleDeliveryV14
+
+// V15 distributes overview pixels and permits a bounded visual follow-up
+// after the prose is complete, without rereading the full transcript.
+const ArticleDeliveryV15 = "delivery-first-2026-11-07-v15"
+const CurrentArticleDelivery = ArticleDeliveryV15
 
 func ArticleDeliveryPolicy(revision string) bool {
-	return revision == ArticleDeliveryV1 || revision == ArticleDeliveryV2 || revision == ArticleDeliveryV3 || revision == ArticleDeliveryV4 || revision == ArticleDeliveryV5 || revision == ArticleDeliveryV6 || revision == ArticleDeliveryV7 || revision == ArticleDeliveryV8 || revision == ArticleDeliveryV9 || revision == ArticleDeliveryV10 || revision == ArticleDeliveryV11 || revision == ArticleDeliveryV12 || revision == ArticleDeliveryV13 || revision == ArticleDeliveryV14
+	return revision == ArticleDeliveryV1 || revision == ArticleDeliveryV2 || revision == ArticleDeliveryV3 || revision == ArticleDeliveryV4 || revision == ArticleDeliveryV5 || revision == ArticleDeliveryV6 || revision == ArticleDeliveryV7 || revision == ArticleDeliveryV8 || revision == ArticleDeliveryV9 || revision == ArticleDeliveryV10 || revision == ArticleDeliveryV11 || revision == ArticleDeliveryV12 || revision == ArticleDeliveryV13 || revision == ArticleDeliveryV14 || revision == ArticleDeliveryV15
 }
 
 type ArticleAdvice struct {

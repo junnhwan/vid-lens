@@ -12,19 +12,127 @@ import (
 )
 
 func (s *session) deliveryTimeline() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15)
 }
 
 func (s *session) deliveryOverviewPairs() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15)
 }
 
 func (s *session) deliverySingleCompleteness() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15)
 }
 
 func (s *session) deliveryListComparison() bool {
-	return s.cp.ArticleLoop != nil && s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15)
+}
+
+type deliveryOverviewGroup struct {
+	goal, first, later string
+	timeMS             int64
+}
+
+func deliveryOverviewGroups(records []deliveryVisualRecord, frames []string) []deliveryOverviewGroup {
+	groups := []deliveryOverviewGroup{}
+	for _, r := range records {
+		if !r.Overview || !strings.HasPrefix(r.Goal, "overview:") || len(r.Frames) != 1 || !slices.Contains(frames, r.Frames[0]) {
+			continue
+		}
+		g := deliveryOverviewGroup{goal: r.Goal, first: r.Frames[0], timeMS: r.Window.StartMS}
+		laterGoal := "overview-followup:" + strings.TrimPrefix(r.Goal, "overview:")
+		for _, next := range records {
+			if next.Overview && next.Goal == laterGoal && len(next.Frames) == 1 && slices.Contains(frames, next.Frames[0]) {
+				g.later = next.Frames[0]
+				break
+			}
+		}
+		groups = append(groups, g)
+	}
+	slices.SortFunc(groups, func(a, b deliveryOverviewGroup) int {
+		if a.timeMS < b.timeMS {
+			return -1
+		}
+		if a.timeMS > b.timeMS {
+			return 1
+		}
+		return strings.Compare(a.goal, b.goal)
+	})
+	return groups
+}
+
+// Distribute a limited input across the available temporal groups and keep
+// one earlier/later pair together. A later frame is still only a candidate;
+// the model must judge its actual pixels rather than assume it is the same page.
+func deliverySelectOverviewGroups(groups []deliveryOverviewGroup, limit int) []string {
+	if len(groups) == 0 || limit <= 0 {
+		return nil
+	}
+	count := min(len(groups), limit)
+	if count > 1 && slices.ContainsFunc(groups, func(g deliveryOverviewGroup) bool { return g.later != "" }) {
+		count = min(len(groups), limit-1)
+	}
+	if count < 1 {
+		return []string{groups[0].first}
+	}
+	selected := make([]deliveryOverviewGroup, 0, count)
+	for i := 0; i < count; i++ {
+		index := 0
+		if count > 1 {
+			index = (i*(len(groups)-1) + (count-1)/2) / (count - 1)
+		}
+		selected = append(selected, groups[index])
+	}
+	pair := -1
+	distance := func(i int) int {
+		d := i - (len(selected)-1)/2
+		if d < 0 {
+			return -d
+		}
+		return d
+	}
+	for i := range selected {
+		if selected[i].later != "" && (pair < 0 || distance(i) < distance(pair)) {
+			pair = i
+		}
+	}
+	out := []string{}
+	for i, g := range selected {
+		if i == pair {
+			out = append(out, g.first, g.later)
+		} else if g.later != "" {
+			out = append(out, g.later)
+		} else {
+			out = append(out, g.first)
+		}
+	}
+	return out
+}
+
+func deliverySpreadFirstOverview(records []deliveryVisualRecord, frames []string) []string {
+	groups := deliveryOverviewGroups(records, frames)
+	if len(frames) <= 5 || len(groups) < 4 {
+		return frames
+	}
+	out := deliverySelectOverviewGroups(groups, 5)
+	for _, id := range frames {
+		out = appendUnique(out, id)
+	}
+	return out
+}
+
+func deliveryFinalOverviewFrames(records []deliveryVisualRecord, frames, seen []string) []string {
+	groups := deliveryOverviewGroups(records, frames)
+	untouched := []deliveryOverviewGroup{}
+	for _, g := range groups {
+		if !slices.Contains(seen, g.first) && (g.later == "" || !slices.Contains(seen, g.later)) {
+			untouched = append(untouched, g)
+		}
+	}
+	// One already representative group is not enough reason for another call.
+	if len(untouched) < 2 {
+		return nil
+	}
+	return deliverySelectOverviewGroups(untouched, 5)
 }
 
 func (s *session) prepareDeliveryTimeline(ctx context.Context) error {

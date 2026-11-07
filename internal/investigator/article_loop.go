@@ -115,6 +115,9 @@ func (s *session) validateArticleLoopState() error {
 	if l.Pending != nil && (l.Pending.Slot != s.cp.Calls-1 || l.Pending.Slot < 0 || (l.Pending.Mode != "author" && l.Pending.Mode != "review" && !(s.loopSufficientReview() && l.Pending.Mode == "source"))) {
 		return domain.Err(422, "INTERNAL_FAILURE", "文章循环待完成调用身份损坏。")
 	}
+	if l.Visual.FinalPassStarted && (!s.deliveryFinalInspection() || l.Visual.FinalPassStartSlot < 0 || l.Visual.FinalPassStartSlot > s.cp.Calls) {
+		return domain.Err(422, "INTERNAL_FAILURE", "补充画面阶段的调用账损坏。")
+	}
 	if l.ReviewSourceLimit < 0 {
 		return domain.Err(422, "INTERNAL_FAILURE", "文章核验工作范围损坏。")
 	}
@@ -159,7 +162,7 @@ func (s *session) initializeArticleLoop() {
 			s.cp.ArticleLoop.ReviewRevision = s.cp.ArticleDeliveryPolicy
 			s.cp.ArticleLoop.OutputTokens = min(s.profile.MaxOutputTokens, 8192)
 			s.cp.ArticleLoop.OutputSections = 2
-			if s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV9 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV10 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV11 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV12 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV13 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV14 {
+			if s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV9 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV10 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV11 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV12 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV13 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV14 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV15 {
 				s.cp.ArticleLoop.OutputTokens = min(s.profile.MaxOutputTokens, 10000)
 				s.cp.ArticleLoop.OutputSections = deliveryBatchTarget(s.cp.ArticleLoop.OutputTokens)
 			}
@@ -226,6 +229,16 @@ func (s *session) runArticleLoop(ctx context.Context) error {
 			}
 			pending, input, infos, err := s.prepareLoopCall(ctx)
 			if err != nil {
+				if s.deliveryFinalInspectionActive() && errors.Is(err, errFinalVisualNoPixels) {
+					l.Visual.FinalPassStop = "pixels_unavailable"
+					if e := s.finishFinalVisualPass(ctx); e != nil {
+						return e
+					}
+					if e := s.persist(ctx, nil); e != nil {
+						return e
+					}
+					continue
+				}
 				return err
 			}
 			// Capacity is resolved before reserving a logical slot. All transport sends
@@ -265,17 +278,38 @@ func (s *session) runArticleLoop(ctx context.Context) error {
 			return err
 		}
 		s.articleCall = &pending
+		finalVisualAction := s.deliveryFinalInspectionActive() && pending.Slot >= l.Visual.FinalPassStartSlot
 		reserved := s.cp.Calls
 		s.cp.Calls = pending.Slot
 		bound, err := (&meteredModel{session: s}).WithTools(infos)
 		var response *schema.Message
 		if err == nil {
-			response, err = bound.Generate(ctx, nil)
+			modelCtx := ctx
+			cancel := func() {}
+			if finalVisualAction {
+				modelCtx, cancel = context.WithTimeout(ctx, deliveryFinalVisualTimeout)
+			}
+			response, err = bound.Generate(modelCtx, nil)
+			cancel()
 		}
 		s.cp.Calls = reserved
 		s.articleCall = nil
 		if err != nil {
-			if err = s.recoverLoopFailure(ctx, pending, err); err != nil {
+			if finalVisualAction {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				if e := s.engine.Store.Check(ctx, s.claim); e != nil {
+					return e
+				}
+				l.Visual.FinalPassStop = "model_error"
+				if errors.Is(err, context.DeadlineExceeded) {
+					l.Visual.FinalPassStop = "timeout"
+				}
+				if e := s.finishFinalVisualPass(ctx); e != nil {
+					return e
+				}
+			} else if err = s.recoverLoopFailure(ctx, pending, err); err != nil {
 				return err
 			}
 		} else {
@@ -300,6 +334,22 @@ func (s *session) runArticleLoop(ctx context.Context) error {
 				}
 				l.Feedback = domain.JSON(map[string]any{"failure": "workspace_changed", "action": "Authoritative state has been reloaded. Keep accepted chapters and use the current version for the intended local edit."})
 			}
+			if finalVisualAction {
+				if l.CandidateHash != "" {
+					l.Visual.FinalPassStop = "model_finished"
+				} else {
+					shouldContinue, reason, e := s.continueFinalVisualPass(ctx)
+					if e != nil {
+						return e
+					}
+					if !shouldContinue {
+						l.Visual.FinalPassStop = reason
+						if e := s.finishFinalVisualPass(ctx); e != nil {
+							return e
+						}
+					}
+				}
+			}
 			if progress || evidenceProgress {
 				l.NoProgress = 0
 			} else {
@@ -315,6 +365,22 @@ func (s *session) runArticleLoop(ctx context.Context) error {
 			return err
 		}
 	}
+}
+
+func (s *session) finishFinalVisualPass(ctx context.Context) error {
+	s.cp.ArticleLoop.NextFrames = nil
+	saved, _, err := s.loadLoopDraft(ctx)
+	if err != nil {
+		return err
+	}
+	frozen, err := s.freezeLoopCandidate(ctx, loopFinishInput{ExpectedVersion: saved.Version})
+	if err != nil {
+		return err
+	}
+	if !frozen && s.cp.ArticleLoop.CandidateHash == "" {
+		return loopStop("ARTICLE_FINAL_VISUAL_INVALID", "可选画面判断后文章未通过原有结构和来源检查")
+	}
+	return nil
 }
 func appendUnique(values []string, value string) []string {
 	if !slices.Contains(values, value) {
@@ -474,6 +540,10 @@ func (s *session) applyLoopResponse(ctx context.Context, p articleLoopCall, msg 
 		}
 		return s.applyLoopReview(ctx, *p.Scope, raw, p.Delta)
 	}
+	if s.deliveryFinalInspectionActive() && name != loopSaveTool && name != loopFinishTool && name != "view_frames" {
+		l.Feedback = domain.JSON(map[string]any{"visual_status": "prose_preserved", "action": "Only add figures, inspect a bounded view, or finish the already complete article."})
+		return false, nil
+	}
 	key := fmt.Sprint("loop:", p.Slot)
 	if s.loopEvidenceReview() && len(l.Issues) > 0 && (name == loopSaveTool || name == loopPatchTool || name == loopFinishTool || name == loopChallengeTool) {
 		// Read-only state/evidence work still consumes the frozen total call/send
@@ -519,6 +589,10 @@ func (s *session) applyLoopResponse(ctx context.Context, p articleLoopCall, msg 
 				break
 			}
 			in.formatRepairs = formatRepairs
+			if s.deliveryFinalInspectionActive() && (in.Title != nil || len(in.Sections) > 0 || len(in.DeleteIDs) > 0 || len(in.Order) > 0 || in.MindMap != nil) {
+				l.Feedback = domain.JSON(map[string]any{"visual_status": "prose_preserved", "action": "The prose is already complete. Add only figure_placements or finish."})
+				return false, nil
+			}
 			if s.cp.ExecutionContract.Version != domain.ArticleLoopV2 && len(in.Sections) > l.OutputSections {
 				l.Feedback = domain.JSON(map[string]any{"failure": "output_scope", "max_sections": l.OutputSections})
 				return false, nil
@@ -576,6 +650,12 @@ func (s *session) applyLoopResponse(ctx context.Context, p articleLoopCall, msg 
 			// do not persist a new draft; the old draft's successful receipt says
 			// nothing about whether this revision was accepted.
 			if write["error"] == nil && receipt != nil && len(receipt.Rejected) == 0 {
+				if s.deliveryFinalInspectionActive() && s.cp.Calls-l.Visual.FinalPassStartSlot < deliveryFinalVisualCalls {
+					l.NextFrames = slices.DeleteFunc(l.NextFrames, func(id string) bool { return slices.Contains(l.SeenFrames, id) })
+					if len(l.NextFrames) > 0 {
+						return true, nil
+					}
+				}
 				latest, e := s.engine.Store.ArticleDraft(ctx, s.claim.Run.ID)
 				if e != nil {
 					return false, e
@@ -791,6 +871,11 @@ func (s *session) freezeLoopCandidate(ctx context.Context, in loopFinishInput) (
 			l.CandidateValidation = s.loopCandidateValidation(d, saved.Version, err)
 		}
 		return false, nil
+	}
+	if scheduled, e := s.scheduleFinalVisualPass(ctx); e != nil {
+		return false, e
+	} else if scheduled {
+		return true, nil
 	}
 	l.CandidateValidation = nil
 	fingerprint, err := s.loopEvidenceFingerprint(ctx, d.Article)

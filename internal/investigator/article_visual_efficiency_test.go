@@ -3,9 +3,11 @@ package investigator
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -113,6 +115,38 @@ func TestNumberedListGoalComparesLaterBeforeCut(t *testing.T) {
 	times = deliveryListComparisonTimes(cues, original, expanded, question)
 	if len(times) != 2 || times[1] >= 3565000 {
 		t.Fatalf("later candidate crossed a detected cut: %v", times)
+	}
+}
+
+func TestFirstOverviewCoversVideoBeforeEarlyFinish(t *testing.T) {
+	var records []deliveryVisualRecord
+	var frames []string
+	for i := 0; i < 8; i++ {
+		id := fmt.Sprintf("base-%d", i)
+		frames = append(frames, id)
+		records = append(records, deliveryVisualRecord{Overview: true, Goal: fmt.Sprintf("overview:%d", i), Window: media.Window{StartMS: int64(i * 1000)}, Frames: []string{id}})
+		if i == 0 || i == 2 || i == 4 || i == 5 {
+			later := fmt.Sprintf("later-%d", i)
+			frames = append(frames, later)
+			records = append(records, deliveryVisualRecord{Overview: true, Goal: fmt.Sprintf("overview-followup:%d", i), Window: media.Window{StartMS: int64(i*1000 + 500)}, Frames: []string{later}})
+		}
+	}
+	got := deliverySpreadFirstOverview(records, frames)
+	want := []string{"later-0", "base-2", "later-2", "later-5", "base-7"}
+	if len(got) != len(frames) || !slices.Equal(got[:5], want) {
+		t.Fatalf("first model input does not cover start/middle/end with a pair: got=%v want_prefix=%v", got, want)
+	}
+	for _, id := range frames {
+		if !slices.Contains(got, id) {
+			t.Fatalf("remaining overview was lost: %s", id)
+		}
+	}
+	later := deliveryFinalOverviewFrames(records, frames, want)
+	if !slices.Equal(later, []string{"base-1", "base-3", "base-4", "later-4", "base-6"}) {
+		t.Fatalf("later visual pass did not use untouched video regions: %v", later)
+	}
+	if more := deliveryFinalOverviewFrames(records, frames, frames); len(more) != 0 {
+		t.Fatalf("fully seen overview must stop, got %v", more)
 	}
 }
 
