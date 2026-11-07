@@ -492,6 +492,9 @@ func (s *session) loopInput(ctx context.Context, p articleLoopCall) ([]*schema.M
 		payload["completion_budget"] = map[string]any{"remaining_logical_author_calls": max(0, l.Budget.Calls-s.cp.Calls-max(1, l.ReviewReserve)), "review_calls_reserved": max(1, l.ReviewReserve), "instruction": "Use finish=true with your final complete save_sections action so the independent review fits the remaining budget; a separate finish_article consumes another author call. Do not request finish while required content is missing."}
 		if s.deliveryFirst() {
 			payload["completion_budget"] = map[string]any{"remaining_logical_author_calls": max(0, l.Budget.Calls-s.cp.Calls), "review_calls_reserved": 0, "instruction": "Save a small batch of complete chapters per action. Use finish=true only when the complete article, including the final source range, is saved. Delivery does not wait for semantic review."}
+			if s.deliveryEfficient() {
+				payload["completion_budget"].(map[string]any)["instruction"] = "Save as many complete supported chapters as fit the output budget. Use finish=true on the final save when all source ranges and required content are covered. Delivery does not wait for semantic review."
+			}
 		}
 		if s.loopExecutableAuthorBudget() {
 			reserve := 0
@@ -903,6 +906,10 @@ func (s *session) loopInput(ctx context.Context, p articleLoopCall) ([]*schema.M
 		system = deliveryAuthorInstructions + "\n" + loopArticleFirstInstructions
 		if s.deliveryVisuals() {
 			system = deliveryAuthorInstructions + "\n" + deliveryVisualInstructions
+			if s.deliveryEfficient() {
+				system = strings.Replace(system, "每次只写少量完整章节，建议1–2章，控制在本次output_tokens内，避免一次输出整篇长文。", "每次在本次output_tokens内尽量保存更多完整章节，参考current_call.recommended_max_sections；短素材可一次完成，较长素材分批，不为减少调用删减关键内容。", 1)
+				system += "\n如果课件、列表或演示需要最后的完整状态，在截图问题中明确写出‘完整’或‘最终’；程序可能在原请求之后有界补看，回执同时保留原请求范围和实际取帧范围。选图时比较实际像素；图示连接关系无法确认时只描述标题和可见要点，不把连线猜成有向链。"
+			}
 			if s.deliveryTimeline() {
 				system += "\n" + deliveryTimelineInstructions
 			}

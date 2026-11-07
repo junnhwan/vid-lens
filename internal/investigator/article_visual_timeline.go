@@ -12,7 +12,7 @@ import (
 )
 
 func (s *session) deliveryTimeline() bool {
-	return s.cp.ArticleLoop != nil && s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9)
 }
 
 func (s *session) prepareDeliveryTimeline(ctx context.Context) error {
@@ -124,6 +124,32 @@ func (s *session) deliveryTimelineTimes(w media.Window, question string) []int64
 		return nil
 	}
 	return deliveryTimelineTimesForCues(t.Cues, w, question)
+}
+
+// Completeness requests often refer to a progressively revealed slide. Keep
+// some of the original window and include a bounded follow-up in the same
+// capture, so the next ordinary author call can compare real pixels. The
+// caller retains RequestedRange separately and reports this effective window.
+func deliveryCompletenessWindow(w media.Window, question string, durationMS int64) (media.Window, int64) {
+	if w.Count < 2 || w.StartMS < 0 || w.EndMS <= w.StartMS || w.EndMS > durationMS || w.EndMS-w.StartMS > 60000 {
+		return w, 0
+	}
+	q := strings.ToLower(question)
+	wantsComplete := false
+	for _, phrase := range []string{"完整", "全部", "所有项目", "最终", "后续", "complete", "entire", "fully", "final state"} {
+		if strings.Contains(q, phrase) {
+			wantsComplete = true
+			break
+		}
+	}
+	if !wantsComplete || w.EndMS >= durationMS {
+		return w, 0
+	}
+	end := min(durationMS, w.EndMS+30000)
+	added := end - w.EndMS
+	w.StartMS = max(w.StartMS, end-60000)
+	w.EndMS = end
+	return w, added
 }
 
 func deliveryTimelineTimesForCues(cues []media.VisualCue, w media.Window, question string) []int64 {

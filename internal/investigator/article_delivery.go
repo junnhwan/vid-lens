@@ -1,12 +1,21 @@
 package investigator
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 
 	"vidlens/internal/domain"
 )
+
+func (s *session) deliveryEfficient() bool {
+	return s.cp.ArticleLoop != nil && s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9
+}
+
+func deliveryBatchTarget(outputTokens int) int {
+	return max(1, min(4, outputTokens/2500))
+}
 
 func (s *session) deliveryNavigation() bool {
 	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV3 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV4 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV5 || s.deliveryVisuals())
@@ -17,6 +26,20 @@ func (s *session) deliveryAdvisoryQuality() bool {
 }
 
 func (s *session) deliveryRecovering() bool {
+	if s.deliveryEfficient() {
+		var feedback struct {
+			Failure string `json:"failure"`
+		}
+		if json.Unmarshal(s.cp.ArticleLoop.Feedback, &feedback) != nil {
+			return false
+		}
+		switch feedback.Failure {
+		case "envelope", "MODEL_OUTPUT_TRUNCATED", "MODEL_RESPONSE_BUDGET_EXHAUSTED":
+			return true
+		default:
+			return false
+		}
+	}
 	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV5 || s.deliveryVisuals()) && s.cp.ArticleLoop.Failures["author_envelope"] > 0
 }
 
@@ -55,6 +78,10 @@ func (s *session) deliverySection(in loopSection, catalog map[string]domain.Cita
 				imageOmitted = true
 				continue
 			}
+			if s.deliveryEfficient() {
+				copy := deliveryConservativeFigure(*f)
+				c.Figure = &copy
+			}
 		}
 		content = append(content, c)
 	}
@@ -73,6 +100,43 @@ func (s *session) deliverySection(in loopSection, catalog map[string]domain.Cita
 		}
 	}
 	return in
+}
+
+// Pixel delivery proves which image the model saw, not that a multi-node arrow
+// interpretation is correct. Keep other visible detail while avoiding a
+// potentially invented connection chain; do not claim this checks all captions.
+func deliveryConservativeFigure(f loopFigure) loopFigure {
+	f.Caption = deliveryConservativeCaption(f.Caption)
+	f.VisibleFacts = slices.Clone(f.VisibleFacts)
+	for i := range f.VisibleFacts {
+		f.VisibleFacts[i] = deliveryConservativeCaption(f.VisibleFacts[i])
+	}
+	return f
+}
+
+func deliveryConservativeCaption(caption string) string {
+	unsafe := func(s string) bool {
+		for _, arrow := range []string{"→", "->", "⇒", "➜", "⟶", "⟷", "↔", "⇄", "⇆"} {
+			if strings.Contains(s, arrow) {
+				return true
+			}
+		}
+		return false
+	}
+	if !unsafe(caption) {
+		return caption
+	}
+	parts := strings.FieldsFunc(caption, func(r rune) bool {
+		return r == '；' || r == ';' || r == '。' || r == '：' || r == '\n'
+	})
+	for i, part := range parts {
+		if unsafe(part) {
+			parts[i] = "图中连线关系请以画面为准"
+		} else {
+			parts[i] = strings.TrimSpace(part)
+		}
+	}
+	return strings.Join(parts, "；")
 }
 
 const deliveryAdvisoryInstructions = `当前current_article完整列出了已保存的全部草稿（draft_context_complete=true时），它不代表质量已认证。继续未写主题并在全文完成时finish=true；无需重新读取已经完整显示的草稿。原文已全部交付后不再提供空回读工具。优先用转述正文；逐字措辞不确定的引语会按转述保留并附提示，可选配图说明不完整时先交付正文。不要为了引语措辞或可选图片质量中止整篇交付。`

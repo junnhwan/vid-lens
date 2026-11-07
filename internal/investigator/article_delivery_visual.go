@@ -63,6 +63,7 @@ type deliveryVisualRecord struct {
 	WindowScan     string        `json:"window_scan,omitempty"`
 	WindowChanges  int           `json:"window_changes,omitempty"`
 	WindowScanMS   int64         `json:"window_scan_ms,omitempty"`
+	LookaheadMS    int64         `json:"lookahead_ms,omitempty"`
 	Status         string        `json:"status"`
 }
 
@@ -87,7 +88,7 @@ type deliveryVisualAllowance struct {
 }
 
 func (s *session) deliveryVisuals() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV6 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV7 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV6 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV7 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9)
 }
 
 // A syntactically valid prose save survives a malformed optional sidecar.
@@ -149,7 +150,12 @@ func (s *session) deliveryProseReserve(a domain.Article) int {
 	for _, t := range s.transcript[last+1:] {
 		chars += utf8.RuneCountInString(t.Text)
 	}
-	return max(2, (chars+3999)/4000+1)
+	charsPerCall := 4000
+	if s.deliveryEfficient() {
+		// V9 asks for larger complete batches, but keeps a bounded reserve.
+		charsPerCall = 8000
+	}
+	return max(2, (chars+charsPerCall-1)/charsPerCall+1)
 }
 
 func (s *session) deliveryVisualAllowance(ctx context.Context, a domain.Article) (deliveryVisualAllowance, error) {
@@ -195,7 +201,7 @@ func (s *session) deliveryVisualAllowance(ctx context.Context, a domain.Article)
 }
 
 func deliveryVisualLimits(revision string) (int, int) {
-	if revision == domain.ArticleDeliveryV8 {
+	if revision == domain.ArticleDeliveryV8 || revision == domain.ArticleDeliveryV9 {
 		// The physical-image, elapsed-time and prose reserves remain unchanged.
 		return 8, 24
 	}
@@ -353,6 +359,9 @@ func (s *session) captureDeliveryVisual(ctx context.Context, key string, req del
 			mid = deliveryTimelineNarrowCenter(s.cp.ArticleLoop.Visual.Timeline.Cues, req.Question, w.StartMS, w.EndMS, mid)
 		}
 		w.StartMS, w.EndMS = mid-30000, mid+30000
+	}
+	if s.deliveryEfficient() && !overview && req.RefineFrom == "" && req.Crop == nil {
+		w, r.LookaheadMS = deliveryCompletenessWindow(w, req.Question, s.snapshot.DurationMS)
 	}
 	if req.Crop != nil {
 		if req.Detail {
@@ -593,7 +602,11 @@ func (s *session) placeDeliveryFigures(ctx context.Context, d *articleLoopDraft,
 				continue
 			}
 		}
-		built, cits, notes, _, err := loopCanonicalSection(loopSection{Title: sec.Title, Content: []loopContent{{Figure: &placement.Figure}}}, id, catalog, s.transcript)
+		figure := placement.Figure
+		if s.deliveryEfficient() {
+			figure = deliveryConservativeFigure(figure)
+		}
+		built, cits, notes, _, err := loopCanonicalSection(loopSection{Title: sec.Title, Content: []loopContent{{Figure: &figure}}}, id, catalog, s.transcript)
 		if err == nil {
 			err = s.validateBlocks(ctx, built.Blocks, cits, true)
 		}

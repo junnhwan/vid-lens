@@ -29,10 +29,15 @@ const ArticleDeliveryV7 = "delivery-first-2026-10-26-v7"
 // V8 adds a bounded, advisory visual timeline before authoring. V7 and older
 // checkpoints keep their original prompts, image selection and budgets.
 const ArticleDeliveryV8 = "delivery-first-2026-11-07-v8"
-const CurrentArticleDelivery = ArticleDeliveryV8
+
+// V9 keeps bounded visual navigation, restores productive batching after a
+// successful recovery, and makes completeness searches/captions conservative.
+// V8 and all older in-flight checkpoints retain their original behavior.
+const ArticleDeliveryV9 = "delivery-first-2026-11-07-v9"
+const CurrentArticleDelivery = ArticleDeliveryV9
 
 func ArticleDeliveryPolicy(revision string) bool {
-	return revision == ArticleDeliveryV1 || revision == ArticleDeliveryV2 || revision == ArticleDeliveryV3 || revision == ArticleDeliveryV4 || revision == ArticleDeliveryV5 || revision == ArticleDeliveryV6 || revision == ArticleDeliveryV7 || revision == ArticleDeliveryV8
+	return revision == ArticleDeliveryV1 || revision == ArticleDeliveryV2 || revision == ArticleDeliveryV3 || revision == ArticleDeliveryV4 || revision == ArticleDeliveryV5 || revision == ArticleDeliveryV6 || revision == ArticleDeliveryV7 || revision == ArticleDeliveryV8 || revision == ArticleDeliveryV9
 }
 
 type ArticleAdvice struct {

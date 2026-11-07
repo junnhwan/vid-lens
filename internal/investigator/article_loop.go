@@ -159,6 +159,10 @@ func (s *session) initializeArticleLoop() {
 			s.cp.ArticleLoop.ReviewRevision = s.cp.ArticleDeliveryPolicy
 			s.cp.ArticleLoop.OutputTokens = min(s.profile.MaxOutputTokens, 8192)
 			s.cp.ArticleLoop.OutputSections = 2
+			if s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV9 {
+				s.cp.ArticleLoop.OutputTokens = min(s.profile.MaxOutputTokens, 10000)
+				s.cp.ArticleLoop.OutputSections = deliveryBatchTarget(s.cp.ArticleLoop.OutputTokens)
+			}
 		}
 	}
 	s.cp.Protocol = s.cp.ExecutionContract.Version
@@ -516,6 +520,11 @@ func (s *session) applyLoopResponse(ctx context.Context, p articleLoopCall, msg 
 		l.Feedback = loopWriteFeedback(result, raw, name)
 		write, _ := result.(map[string]any)
 		receipt, _ := write["receipt"].(*loopReceipt)
+		if s.deliveryEfficient() && progress && write["error"] == nil && receipt != nil && len(receipt.Accepted) > 0 && len(receipt.Rejected) == 0 {
+			// A single malformed response narrows the next attempt, not every
+			// subsequent successful write. Grow back gradually and stay bounded.
+			l.OutputSections = min(deliveryBatchTarget(l.OutputTokens), l.OutputSections+1)
+		}
 		message := "本次章节未保存，已将具体错误反馈给模型；原有章节保留。"
 		if receipt != nil {
 			message = fmt.Sprintf("本次接纳 %d 章，退回 %d 章；文章仍需通过独立核验。", len(receipt.Accepted), len(receipt.Rejected))
