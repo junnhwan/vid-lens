@@ -126,7 +126,11 @@ func (s *session) prepareLoopFrames(ctx context.Context) error {
 				return err
 			}
 			if s.deliveryOverviewPairs() && overviewPairs < 4 && first.Status == "captured" && s.cp.ArticleLoop.Visual.Timeline != nil {
-				if later, ok := deliveryOverviewFollowup(s.cp.ArticleLoop.Visual.Timeline.Cues, t, start, end); ok {
+				findLater := deliveryOverviewFollowup
+				if s.deliveryExpandedOverview() {
+					findLater = deliveryOverviewFollowupExpanded
+				}
+				if later, ok := findLater(s.cp.ArticleLoop.Visual.Timeline.Cues, t, start, end); ok {
 					overviewPairs++
 					_, err = s.captureDeliveryVisual(ctx, fmt.Sprint("overview-followup:", i), deliveryVisualRequest{Key: fmt.Sprint("overview-followup:", i), Question: "与前一张概览比较，查看画面稍后的状态", StartMS: max(int64(0), later-1), EndMS: min(s.snapshot.DurationMS, later+1)}, true)
 					if err != nil {

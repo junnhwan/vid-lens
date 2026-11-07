@@ -10,11 +10,19 @@ import (
 )
 
 func (s *session) deliveryEfficient() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13)
 }
 
 func (s *session) deliveryResilient() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13)
+}
+
+func (s *session) deliveryExpandedOverview() bool {
+	return s.cp.ArticleLoop != nil && s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13
+}
+
+func (s *session) deliveryCaptionContext() bool {
+	return s.cp.ArticleLoop != nil && s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13
 }
 
 func deliveryBatchTarget(outputTokens int) int {
@@ -84,6 +92,9 @@ func (s *session) deliverySection(in loopSection, catalog map[string]domain.Cita
 			}
 			if s.deliveryEfficient() {
 				copy := deliveryConservativeFigure(*f)
+				if s.deliveryCaptionContext() {
+					copy = deliveryConservativeFigureWithContext(*f)
+				}
 				if s.deliveryResilient() {
 					copy = deliveryConservativeNarrationFigure(copy)
 				}
@@ -144,6 +155,29 @@ func deliveryConservativeCaption(caption string) string {
 		}
 	}
 	return strings.Join(parts, "；")
+}
+
+func deliveryConservativeCaptionWithContext(caption string) string {
+	if deliveryConservativeCaption(caption) == caption {
+		return caption
+	}
+	// A chain may share a sentence with an independently useful visible title
+	// or description. Preserve comma-separated clauses that have no arrows;
+	// this is a conservative text transformation, not visual verification.
+	parts := strings.FieldsFunc(caption, func(r rune) bool { return r == '，' || r == ',' })
+	for i, part := range parts {
+		parts[i] = deliveryConservativeCaption(strings.TrimSpace(part))
+	}
+	return strings.Join(parts, "；")
+}
+
+func deliveryConservativeFigureWithContext(f loopFigure) loopFigure {
+	f.Caption = deliveryConservativeCaptionWithContext(f.Caption)
+	f.VisibleFacts = slices.Clone(f.VisibleFacts)
+	for i := range f.VisibleFacts {
+		f.VisibleFacts[i] = deliveryConservativeCaptionWithContext(f.VisibleFacts[i])
+	}
+	return f
 }
 
 // The same unsupported graph chain can be written in prose without arrow

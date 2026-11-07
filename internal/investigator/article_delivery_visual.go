@@ -88,7 +88,7 @@ type deliveryVisualAllowance struct {
 }
 
 func (s *session) deliveryVisuals() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV6 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV7 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV6 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV7 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13)
 }
 
 // A syntactically valid prose save survives a malformed optional sidecar.
@@ -201,7 +201,7 @@ func (s *session) deliveryVisualAllowance(ctx context.Context, a domain.Article)
 }
 
 func deliveryVisualLimits(revision string) (int, int) {
-	if revision == domain.ArticleDeliveryV8 || revision == domain.ArticleDeliveryV9 || revision == domain.ArticleDeliveryV10 || revision == domain.ArticleDeliveryV11 || revision == domain.ArticleDeliveryV12 {
+	if revision == domain.ArticleDeliveryV8 || revision == domain.ArticleDeliveryV9 || revision == domain.ArticleDeliveryV10 || revision == domain.ArticleDeliveryV11 || revision == domain.ArticleDeliveryV12 || revision == domain.ArticleDeliveryV13 {
 		// The physical-image, elapsed-time and prose reserves remain unchanged.
 		return 8, 24
 	}
@@ -668,6 +668,9 @@ func (s *session) placeDeliveryFigures(ctx context.Context, d *articleLoopDraft,
 		figure := placement.Figure
 		if s.deliveryEfficient() {
 			figure = deliveryConservativeFigure(figure)
+			if s.deliveryCaptionContext() {
+				figure = deliveryConservativeFigureWithContext(placement.Figure)
+			}
 			if s.deliveryResilient() {
 				figure = deliveryConservativeNarrationFigure(figure)
 			}

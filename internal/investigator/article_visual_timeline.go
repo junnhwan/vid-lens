@@ -12,15 +12,15 @@ import (
 )
 
 func (s *session) deliveryTimeline() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13)
 }
 
 func (s *session) deliveryOverviewPairs() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13)
 }
 
 func (s *session) deliverySingleCompleteness() bool {
-	return s.cp.ArticleLoop != nil && s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13)
 }
 
 func (s *session) prepareDeliveryTimeline(ctx context.Context) error {
@@ -205,9 +205,22 @@ func deliverySingleCompletenessTimes(cues []media.VisualCue, original, expanded 
 // detected strong cut between them. This is only a hypothesis: the writer
 // must compare the delivered pixels rather than assume they show the same page.
 func deliveryOverviewFollowup(cues []media.VisualCue, base, binStart, binEnd int64) (int64, bool) {
+	return deliveryOverviewFollowupCandidate(cues, base, binStart, binEnd, false)
+}
+
+func deliveryOverviewFollowupExpanded(cues []media.VisualCue, base, binStart, binEnd int64) (int64, bool) {
+	return deliveryOverviewFollowupCandidate(cues, base, binStart, binEnd, true)
+}
+
+func deliveryOverviewFollowupCandidate(cues []media.VisualCue, base, binStart, binEnd int64, includeOCRScenes bool) (int64, bool) {
 	eligible := false
 	for _, cue := range cues {
-		if cue.TimeMS == base && cue.Reason == "subtle_change" && strings.TrimSpace(cue.OCR) == "" {
+		if cue.TimeMS != base {
+			continue
+		}
+		subtleUnsampled := cue.Reason == "subtle_change" && strings.TrimSpace(cue.OCR) == ""
+		readableScene := includeOCRScenes && cue.Reason == "scene" && cue.OCRStatus == "complete" && strings.TrimSpace(cue.OCR) != ""
+		if subtleUnsampled || readableScene {
 			eligible = true
 			break
 		}

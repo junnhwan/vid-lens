@@ -108,6 +108,25 @@ func TestConservativeCaptionPreservesOrdinaryDescription(t *testing.T) {
 	}
 }
 
+func TestCaptionGuardKeepsVisibleContextFromCourseCaption(t *testing.T) {
+	original := "“LM inference”一页把推理系统的共享功能与示例软件并列，并用一条 Requests → Route → Compute → KV cache → Tokens 的流水线示意服务过程。"
+	got := deliveryConservativeCaptionWithContext(original)
+	if !strings.Contains(got, "LM inference") || !strings.Contains(got, "共享功能") || strings.Contains(got, "→") {
+		t.Fatalf("expected useful visible context without the unverified chain: %q", got)
+	}
+	catalog := map[string]domain.Citation{"f1": {ID: "f1", Kind: "video_frame", FrameID: "actual-frame"}}
+	section := loopSection{Title: "推理", Content: []loopContent{{Figure: &loopFigure{Frames: []string{"f1"}, Caption: original, VisibleFacts: []string{"流程图"}}}}}
+	newSession := &session{cp: checkpoint{ArticleLoop: &articleLoopState{ReviewRevision: domain.CurrentArticleDelivery}}}
+	newCaption := newSession.deliverySection(section, catalog).Content[0].Figure.Caption
+	if !strings.Contains(newCaption, "LM inference") || strings.Contains(newCaption, "→") {
+		t.Fatalf("current section path lost safe context: %q", newCaption)
+	}
+	oldSession := &session{cp: checkpoint{ArticleLoop: &articleLoopState{ReviewRevision: domain.ArticleDeliveryV12}}}
+	if old := oldSession.deliverySection(section, catalog).Content[0].Figure.Caption; strings.Contains(old, "LM inference") {
+		t.Fatalf("V12 caption behavior must remain frozen: %q", old)
+	}
+}
+
 func TestWritingBatchAdaptsToAvailableOutput(t *testing.T) {
 	for _, tc := range []struct{ tokens, want int }{{1000, 1}, {4096, 1}, {8192, 3}, {10000, 4}, {50000, 4}} {
 		if got := deliveryBatchTarget(tc.tokens); got != tc.want {
@@ -134,6 +153,23 @@ func TestOverviewFollowupFindsLaterStateWithoutCrossingCut(t *testing.T) {
 	cues[0].OCR = "readable known content"
 	if _, ok = deliveryOverviewFollowup(cues, 2712460, 2545000, 3054000); ok {
 		t.Fatal("already sampled overview should not automatically spend another frame")
+	}
+}
+
+func TestOverviewFollowupFindsProgressiveOCRScene(t *testing.T) {
+	cues := []media.VisualCue{
+		{TimeMS: 1333140, Reason: "scene", ChangeScore: 2.44, OCR: "Tool calls and results Tool call", OCRStatus: "complete"},
+		{TimeMS: 1357844, Reason: "periodic"},
+	}
+	if _, ok := deliveryOverviewFollowup(cues, 1333140, 1018000, 1527000); ok {
+		t.Fatal("old policy must retain its original eligibility")
+	}
+	if got, ok := deliveryOverviewFollowupExpanded(cues, 1333140, 1018000, 1527000); !ok || got != 1357844 {
+		t.Fatalf("missed an OCR-sampled scene's possible later state: %d %v", got, ok)
+	}
+	cues = append(cues, media.VisualCue{TimeMS: 1340000, Reason: "scene", ChangeScore: 4})
+	if _, ok := deliveryOverviewFollowupExpanded(cues, 1333140, 1018000, 1527000); ok {
+		t.Fatal("must not cross a detected cut")
 	}
 }
 
@@ -370,12 +406,12 @@ func TestCurrentDeliveryCaptionGuardAlsoCoversFigurePlacements(t *testing.T) {
 	draft := articleLoopDraft{Article: domain.Article{Sections: []domain.Section{{ID: "s1", Title: "推理"}}, Citations: map[string]domain.Citation{}}, Notes: map[string]loopFrameNote{}}
 	receipt := &loopReceipt{Created: map[string]string{}}
 	err = s.placeDeliveryFigures(ctx, &draft, []deliveryFigurePlacement{{SectionID: "s1", Figure: loopFigure{
-		Frames: []string{"f1"}, Caption: "LM inference：Compute → KV cache → Tokens", VisibleFacts: []string{"流程图"},
+		Frames: []string{"f1"}, Caption: "“LM inference”一页把推理系统的共享功能与示例软件并列，并用一条 Requests → Route → Compute → KV cache → Tokens 的流水线示意服务过程。", VisibleFacts: []string{"流程图"},
 	}}}, receipt, catalog)
 	if err != nil || len(draft.Article.Sections[0].Blocks) != 1 {
 		t.Fatalf("figure placement failed: %+v %v", receipt, err)
 	}
-	if caption := draft.Article.Sections[0].Blocks[0].Caption; strings.Contains(caption, "Compute → KV cache") || !strings.Contains(caption, "LM inference") {
+	if caption := draft.Article.Sections[0].Blocks[0].Caption; strings.Contains(caption, "Compute → KV cache") || !strings.Contains(caption, "LM inference") || !strings.Contains(caption, "共享功能") {
 		t.Fatalf("unsafe placement caption: %q", caption)
 	}
 }
