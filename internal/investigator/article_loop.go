@@ -159,7 +159,7 @@ func (s *session) initializeArticleLoop() {
 			s.cp.ArticleLoop.ReviewRevision = s.cp.ArticleDeliveryPolicy
 			s.cp.ArticleLoop.OutputTokens = min(s.profile.MaxOutputTokens, 8192)
 			s.cp.ArticleLoop.OutputSections = 2
-			if s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV9 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV10 {
+			if s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV9 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV10 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV11 {
 				s.cp.ArticleLoop.OutputTokens = min(s.profile.MaxOutputTokens, 10000)
 				s.cp.ArticleLoop.OutputSections = deliveryBatchTarget(s.cp.ArticleLoop.OutputTokens)
 			}
@@ -416,6 +416,13 @@ func (s *session) applyLoopResponse(ctx context.Context, p articleLoopCall, msg 
 		action = &copy
 	}
 	name, raw, err := loopArguments(action)
+	metadataRepaired := false
+	if err != nil && s.deliveryResilient() && p.Mode == "author" && name == loopSaveTool && action != nil && len(action.ToolCalls) == 1 && strings.TrimSpace(action.Content) == "" {
+		if repaired, changed, repairErr := deliveryDeduplicateActivityTitle(raw); repairErr == nil && changed {
+			raw, err = repaired, nil
+			metadataRepaired = true
+		}
+	}
 	if err != nil {
 		if (s.cp.ArticleLoop.ReviewRevision == domain.ArticleConvergenceReviewV10 || s.loopWorkPlannedReview()) && loopReportedOutputCap(p, action) {
 			return s.narrowMeasuredReviewOutput(ctx, p)
@@ -491,6 +498,16 @@ func (s *session) applyLoopResponse(ctx context.Context, p articleLoopCall, msg 
 			in.Finish = patch.Finish
 			result, progress, e = s.patchLoopBlocks(ctx, key, patch)
 		} else {
+			var formatRepairs []string
+			if s.deliveryResilient() {
+				raw, formatRepairs, err = deliveryNormalizeRedundantFields(raw)
+				if err != nil {
+					break
+				}
+				if metadataRepaired {
+					formatRepairs = append(formatRepairs, "$.activity_title")
+				}
+			}
 			if s.deliveryConceptMaps() {
 				err = decodeDeliveryConceptMapWrite(raw, &in)
 			} else if s.deliveryVisuals() {
@@ -501,6 +518,7 @@ func (s *session) applyLoopResponse(ctx context.Context, p articleLoopCall, msg 
 			if err != nil {
 				break
 			}
+			in.formatRepairs = formatRepairs
 			if s.cp.ExecutionContract.Version != domain.ArticleLoopV2 && len(in.Sections) > l.OutputSections {
 				l.Feedback = domain.JSON(map[string]any{"failure": "output_scope", "max_sections": l.OutputSections})
 				return false, nil

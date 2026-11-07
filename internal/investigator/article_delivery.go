@@ -10,7 +10,11 @@ import (
 )
 
 func (s *session) deliveryEfficient() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11)
+}
+
+func (s *session) deliveryResilient() bool {
+	return s.cp.ArticleLoop != nil && s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11
 }
 
 func deliveryBatchTarget(outputTokens int) int {
@@ -80,6 +84,9 @@ func (s *session) deliverySection(in loopSection, catalog map[string]domain.Cita
 			}
 			if s.deliveryEfficient() {
 				copy := deliveryConservativeFigure(*f)
+				if s.deliveryResilient() {
+					copy = deliveryConservativeNarrationFigure(copy)
+				}
 				c.Figure = &copy
 			}
 		}
@@ -137,6 +144,42 @@ func deliveryConservativeCaption(caption string) string {
 		}
 	}
 	return strings.Join(parts, "；")
+}
+
+// The same unsupported graph chain can be written in prose without arrow
+// symbols. Only downgrade explicit sequential-flow wording; this remains a
+// conservative rule, not a general semantic verification of the picture.
+func deliveryConservativeNarrationFigure(f loopFigure) loopFigure {
+	safe := func(value string) string {
+		unsafe := func(part string) bool {
+			for _, phrase := range []string{"依次经过", "依次流经", "依次流向", "依次传入", "先后经过", "顺序经过"} {
+				if strings.Contains(part, phrase) {
+					return true
+				}
+			}
+			return false
+		}
+		if !unsafe(value) {
+			return value
+		}
+		parts := strings.FieldsFunc(value, func(r rune) bool {
+			return r == '；' || r == ';' || r == '。' || r == '：' || r == '，' || r == '\n'
+		})
+		for i, part := range parts {
+			if unsafe(part) {
+				parts[i] = "图中连线关系请以画面为准"
+			} else {
+				parts[i] = strings.TrimSpace(part)
+			}
+		}
+		return strings.Join(parts, "；")
+	}
+	f.Caption = safe(f.Caption)
+	f.VisibleFacts = slices.Clone(f.VisibleFacts)
+	for i := range f.VisibleFacts {
+		f.VisibleFacts[i] = safe(f.VisibleFacts[i])
+	}
+	return f
 }
 
 const deliveryAdvisoryInstructions = `当前current_article完整列出了已保存的全部草稿（draft_context_complete=true时），它不代表质量已认证。继续未写主题并在全文完成时finish=true；无需重新读取已经完整显示的草稿。原文已全部交付后不再提供空回读工具。优先用转述正文；逐字措辞不确定的引语会按转述保留并附提示，可选配图说明不完整时先交付正文。不要为了引语措辞或可选图片质量中止整篇交付。`

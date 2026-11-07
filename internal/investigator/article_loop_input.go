@@ -927,6 +927,9 @@ func (s *session) loopInput(ctx context.Context, p articleLoopCall) ([]*schema.M
 				if s.deliveryOverviewPairs() {
 					system += "\n相邻的概览帧有时是稍早和稍后的候选；它们也可能是不同画面。仅当实际像素表明属于同一页且后者更完整时，优先使用更完整的一张，不得仅凭时间推断内容。"
 				}
+				if s.deliveryResilient() {
+					system += "\n新章节按顺序追加时省略order；只有确实要重排才提交完整order。列表的sources写在每个item内，表格的sources写在每个row内，不在外层重复，也不要给table添加ordered字段。"
+				}
 			}
 			if s.deliveryTimeline() {
 				system += "\n" + deliveryTimelineInstructions

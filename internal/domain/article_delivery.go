@@ -38,10 +38,14 @@ const ArticleDeliveryV9 = "delivery-first-2026-11-07-v9"
 // V10 supplies a later paired overview for a bounded set of likely
 // progressively revealed slides. Older runs keep their original overview.
 const ArticleDeliveryV10 = "delivery-first-2026-11-07-v10"
-const CurrentArticleDelivery = ArticleDeliveryV10
+
+// V11 repairs only provably redundant author formatting and keeps ordered
+// prose when an optional map is invalid; earlier runs keep their contracts.
+const ArticleDeliveryV11 = "delivery-first-2026-11-07-v11"
+const CurrentArticleDelivery = ArticleDeliveryV11
 
 func ArticleDeliveryPolicy(revision string) bool {
-	return revision == ArticleDeliveryV1 || revision == ArticleDeliveryV2 || revision == ArticleDeliveryV3 || revision == ArticleDeliveryV4 || revision == ArticleDeliveryV5 || revision == ArticleDeliveryV6 || revision == ArticleDeliveryV7 || revision == ArticleDeliveryV8 || revision == ArticleDeliveryV9 || revision == ArticleDeliveryV10
+	return revision == ArticleDeliveryV1 || revision == ArticleDeliveryV2 || revision == ArticleDeliveryV3 || revision == ArticleDeliveryV4 || revision == ArticleDeliveryV5 || revision == ArticleDeliveryV6 || revision == ArticleDeliveryV7 || revision == ArticleDeliveryV8 || revision == ArticleDeliveryV9 || revision == ArticleDeliveryV10 || revision == ArticleDeliveryV11
 }
 
 type ArticleAdvice struct {

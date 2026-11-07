@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cloudwego/eino/schema"
 	"vidlens/internal/domain"
 	"vidlens/internal/media"
 )
@@ -187,6 +188,98 @@ func TestCurrentDeliveryCaptionDoesNotPublishUnverifiedArrowChain(t *testing.T) 
 	}
 	if !strings.Contains(caption, "LM inference") {
 		t.Fatalf("useful title was lost: %s", caption)
+	}
+}
+
+func TestCurrentDeliveryCaptionDoesNotPublishUnverifiedNarratedChain(t *testing.T) {
+	s := &session{cp: checkpoint{ArticleLoop: &articleLoopState{ReviewRevision: domain.CurrentArticleDelivery}}}
+	catalog := map[string]domain.Citation{"f1": {ID: "f1", Kind: "video_frame", FrameID: "actual-frame"}}
+	input := loopSection{Title: "推理", Content: []loopContent{{Figure: &loopFigure{
+		Frames: []string{"f1"}, Caption: "「LM inference」页：请求依次经过 Route、Compute、KV cache 后产出 token，要点是可靠服务生成并批处理、复用 KV 缓存。",
+		VisibleFacts: []string{"画面包含推理流程图"},
+	}}}}
+	got := s.deliverySection(input, catalog)
+	caption := got.Content[0].Figure.Caption
+	if strings.Contains(caption, "依次经过") || !strings.Contains(caption, "LM inference") || !strings.Contains(caption, "可靠服务") {
+		t.Fatalf("unsafe narration or lost supported content: %q", caption)
+	}
+}
+
+func TestCurrentDeliverySalvagesOnlyRedundantContainerFields(t *testing.T) {
+	s := loopFixture(t, func(http.ResponseWriter, *http.Request) { t.Error("no model call expected") }, domain.CurrentArticleDelivery)
+	s.cp.ArticleLoop.ReadSources = s.loopAllSourceAliases()
+	raw := `{"expected_version":0,"sections":[` +
+		`{"key":"table","title":"表格","content":[{"table":{"columns":["要点"],"rows":[{"cells":["原文事实"],"sources":["t1"]}],"ordered":false},"sources":["t1"]}]},` +
+		`{"key":"list","title":"列表","content":[{"list":{"ordered":false,"items":[{"text":"另一原文事实","sources":["t2"]}],"sources":["t2"]}}]}]}`
+	msg := &schema.Message{ToolCalls: []schema.ToolCall{{Function: schema.FunctionCall{Name: loopSaveTool, Arguments: raw}}}}
+	progress, err := s.applyLoopResponse(context.Background(), articleLoopCall{Mode: "author", Slot: 0}, msg)
+	if err != nil || !progress {
+		t.Fatalf("redundant fields caused a full retry: progress=%v err=%v feedback=%s", progress, err, s.cp.ArticleLoop.Feedback)
+	}
+	_, draft, err := s.loadLoopDraft(context.Background())
+	if err != nil || len(draft.Article.Sections) != 2 {
+		t.Fatalf("valid cited sections were lost: %d %v", len(draft.Article.Sections), err)
+	}
+}
+
+func TestCurrentDeliveryAcceptsOnlyIdenticalDuplicateDisplayMetadata(t *testing.T) {
+	s := loopFixture(t, func(http.ResponseWriter, *http.Request) { t.Error("no model call expected") }, domain.CurrentArticleDelivery)
+	s.cp.ArticleLoop.ReadSources = s.loopAllSourceAliases()
+	raw := `{"activity_title":"保存","activity_title":"保存","expected_version":0,"sections":[{"key":"one","title":"正文","content":[{"text":"来源事实。","sources":["t1"]}]}]}`
+	msg := &schema.Message{ToolCalls: []schema.ToolCall{{Function: schema.FunctionCall{Name: loopSaveTool, Arguments: raw}}}}
+	progress, err := s.applyLoopResponse(context.Background(), articleLoopCall{Mode: "author", Slot: 0}, msg)
+	if err != nil || !progress {
+		t.Fatalf("identical display metadata caused a retry: progress=%v err=%v feedback=%s", progress, err, s.cp.ArticleLoop.Feedback)
+	}
+}
+
+func TestCurrentDeliveryKeepsProseWhenOrderOnlyMapIsIncomplete(t *testing.T) {
+	s := loopFixture(t, func(http.ResponseWriter, *http.Request) { t.Error("no model call expected") }, domain.CurrentArticleDelivery)
+	s.cp.ArticleLoop.ReadSources = s.loopAllSourceAliases()
+	in := visualTextWrite()
+	in.Finish = false
+	in.Order = []string{"main"}
+	in.MindMap = deliveryTestMap("unknown-section")
+	result, progress, err := s.saveLoopSections(context.Background(), "map-incomplete-order", in)
+	if err != nil || !progress {
+		t.Fatalf("incomplete map discarded valid ordered prose: %+v %v", result, err)
+	}
+	_, draft, err := s.loadLoopDraft(context.Background())
+	if err != nil || len(draft.Article.Sections) != 1 || draft.Article.MindMap != nil {
+		t.Fatalf("unexpected saved draft after map rejection: %+v %v", draft.Article, err)
+	}
+	if ok, err := s.freezeLoopCandidate(context.Background(), loopFinishInput{ExpectedVersion: 1}); err != nil || ok {
+		t.Fatalf("an incomplete map must still block final publication: %v %v", ok, err)
+	}
+}
+
+func TestFormatRepairNeverDiscardsUniqueOrMissingSources(t *testing.T) {
+	rows := json.RawMessage(`[{"cells":["x"],"sources":["t1"]}]`)
+	for _, extra := range []string{`["t1","t2"]`, `["t2"]`, `[]`, `null`} {
+		if sameChildCitationSet(json.RawMessage(extra), rows) {
+			t.Fatalf("accepted non-redundant parent sources: %s", extra)
+		}
+	}
+	if !sameChildCitationSet(json.RawMessage(`["t1"]`), rows) {
+		t.Fatal("identical parent and row sources were not recognized")
+	}
+	if sameChildCitationSet(json.RawMessage(`["t1"]`), json.RawMessage(`[{"cells":["x"],"sources":[]}]`)) {
+		t.Fatal("missing row sources cannot be filled from a parent")
+	}
+	rawTable := []byte(`{"sections":[{"key":"s","title":"t","content":[{"table":{"columns":["x"],"rows":[{"cells":["x"],"sources":["t1"]}],"ordered":true}}]}]}`)
+	clean, changes, err := deliveryNormalizeRedundantFields(rawTable)
+	if err != nil || len(changes) != 0 || !strings.Contains(string(clean), `"ordered":true`) {
+		t.Fatal("ambiguous ordered table must remain invalid for strict decoding")
+	}
+	for _, raw := range []string{
+		`{"activity_title":"a","activity_title":"b","sections":[]}`,
+		`{"activity_title":null,"activity_title":null,"sections":[]}`,
+		`{"activity_title":"a","activity_title":"a","sections":[],"sections":[]}`,
+		`{"activity_title":"a","activity_title":"a","sections":[{"key":"a","key":"b"}]}`,
+	} {
+		if _, _, err := deliveryDeduplicateActivityTitle([]byte(raw)); err == nil {
+			t.Fatalf("ambiguous business or display data was accepted: %s", raw)
+		}
 	}
 }
 

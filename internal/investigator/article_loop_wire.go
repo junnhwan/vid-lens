@@ -106,6 +106,7 @@ type loopSaveInput struct {
 	FigurePlacements  []deliveryFigurePlacement `json:"figure_placements,omitempty" jsonschema:"maxItems=6,description=Insert observed figures into existing chapters without resending their prose"`
 	visualParseIssues []string
 	mindMapParseIssue string
+	formatRepairs     []string
 }
 type loopStateInput struct {
 	SectionIDs []string `json:"section_ids,omitempty" jsonschema:"description=Optional existing section IDs to read in full; empty uses the current evidence workspace"`
@@ -138,6 +139,7 @@ type loopReceipt struct {
 	Created         map[string]string `json:"created"`
 	Rejected        []loopRejection   `json:"rejected"`
 	FigureOmissions []string          `json:"figure_omissions,omitempty"`
+	FormatRepairs   []string          `json:"format_repairs,omitempty"`
 }
 type loopRejection struct {
 	Path   string `json:"path"`
@@ -819,6 +821,7 @@ func (s *session) saveLoopSections(ctx context.Context, key string, in loopSaveI
 	}
 	receipt := &loopReceipt{Accepted: []string{}, Created: map[string]string{}, Rejected: []loopRejection{}}
 	receipt.FigureOmissions = append(receipt.FigureOmissions, in.visualParseIssues...)
+	receipt.FormatRepairs = append(receipt.FormatRepairs, in.formatRepairs...)
 	if in.mindMapParseIssue != "" {
 		receipt.Rejected = append(receipt.Rejected, loopRejection{Path: "/mind_map", Reason: in.mindMapParseIssue})
 	}
@@ -966,7 +969,13 @@ func (s *session) saveLoopSections(ctx context.Context, key string, in loopSaveI
 		return map[string]any{"error": "resource_limit", "limit": "40 total sections"}, false, nil
 	}
 	if s.deliveryConceptMaps() {
-		if err := saveDeliveryConceptMap(&d.Article, in.MindMap, receipt, structural); err != nil {
+		mapAtomic := structural
+		if s.deliveryResilient() && len(in.DeleteIDs) == 0 {
+			// A reorder has already been validated. An invalid optional map
+			// must not discard its prose; publication still requires a valid map.
+			mapAtomic = false
+		}
+		if err := saveDeliveryConceptMap(&d.Article, in.MindMap, receipt, mapAtomic); err != nil {
 			return map[string]any{"error": "atomic revision rejected; no changes saved", "rejected": receipt.Rejected}, false, nil
 		}
 	}
