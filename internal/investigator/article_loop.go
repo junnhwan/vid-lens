@@ -159,7 +159,7 @@ func (s *session) initializeArticleLoop() {
 			s.cp.ArticleLoop.ReviewRevision = s.cp.ArticleDeliveryPolicy
 			s.cp.ArticleLoop.OutputTokens = min(s.profile.MaxOutputTokens, 8192)
 			s.cp.ArticleLoop.OutputSections = 2
-			if s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV9 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV10 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV11 {
+			if s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV9 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV10 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV11 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV12 {
 				s.cp.ArticleLoop.OutputTokens = min(s.profile.MaxOutputTokens, 10000)
 				s.cp.ArticleLoop.OutputSections = deliveryBatchTarget(s.cp.ArticleLoop.OutputTokens)
 			}

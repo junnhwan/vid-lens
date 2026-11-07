@@ -421,7 +421,7 @@ func (s *session) prepareLoopCall(ctx context.Context) (*articleLoopCall, []*sch
 		// unread obligation. All omitted ranges stay visible in remaining_sources.
 		if s.deliveryVisuals() && len(p.Frames) > 0 {
 			keep := len(p.Frames) / 2
-			if s.deliveryOverviewPairs() && keep > 0 && keep < len(p.Frames) && deliveryOverviewFramesArePaired(l.Visual.Records, p.Frames[keep-1], p.Frames[keep]) {
+			if s.deliveryOverviewPairs() && keep > 0 && keep < len(p.Frames) && s.deliveryFramesArePaired(p.Frames[keep-1], p.Frames[keep]) {
 				keep--
 			}
 			p.Frames = p.Frames[:keep]
@@ -926,6 +926,9 @@ func (s *session) loopInput(ctx context.Context, p articleLoopCall) ([]*schema.M
 				system += "\n如果课件、列表或演示需要最后的完整状态，在截图问题中明确写出‘完整’或‘最终’；程序可能在原请求之后有界补看，回执同时保留原请求范围和实际取帧范围。选图时比较实际像素；图示连接关系无法确认时只描述标题和可见要点，不把连线猜成有向链。"
 				if s.deliveryOverviewPairs() {
 					system += "\n相邻的概览帧有时是稍早和稍后的候选；它们也可能是不同画面。仅当实际像素表明属于同一页且后者更完整时，优先使用更完整的一张，不得仅凭时间推断内容。"
+				}
+				if s.deliverySingleCompleteness() {
+					system += "\n图注只写所选帧实际可见的内容，不能把原文中提到但该帧尚未显示的条目、未标注图标的含义或推测的连线关系写成图中事实。列表或课件仍在展开时，比较同次收到的前后像素：同一页面的后帧更完整则优先选后帧；不能确定时明确局限或不插图。"
 				}
 				if s.deliveryResilient() {
 					system += "\n新章节按顺序追加时省略order；只有确实要重排才提交完整order。列表的sources写在每个item内，表格的sources写在每个row内，不在外层重复，也不要给table添加ordered字段。"

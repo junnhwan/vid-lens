@@ -61,6 +61,46 @@ func TestCompletenessLookaheadPreservesSourceBounds(t *testing.T) {
 	}
 }
 
+func TestSingleCompletenessKeepsOriginalAndLooksPastEnd(t *testing.T) {
+	original := media.Window{StartMS: 3552000, EndMS: 3565000, Count: 1, Mode: "targeted"}
+	expanded, added := deliverySingleCompletenessWindow(original, "查看学习目标的完整列表", 4072000)
+	if added != 30000 || expanded.StartMS != original.StartMS || expanded.EndMS != 3595000 || expanded.Count != 2 {
+		t.Fatalf("single-frame completeness did not retain the target and add a bounded candidate: %+v, added=%d", expanded, added)
+	}
+	cues := []media.VisualCue{
+		{TimeMS: 3553020, Reason: "scene", ChangeScore: 4, OCR: "learning objectives"},
+		{TimeMS: 3581750, Reason: "scene", ChangeScore: 2.778},
+	}
+	times := deliverySingleCompletenessTimes(cues, original, expanded, "learning objectives 完整列表")
+	if len(times) != 2 || times[0] < original.StartMS || times[0] >= original.EndMS || times[1] < original.EndMS || times[1] >= 3581750 {
+		t.Fatalf("expected original and later pre-cut candidates, got %v", times)
+	}
+	if plain, added := deliverySingleCompletenessWindow(original, "查看标题", 4072000); added != 0 || plain.StartMS != original.StartMS || plain.EndMS != original.EndMS || plain.Count != original.Count {
+		t.Fatalf("ordinary single-frame request changed: %+v added=%d", plain, added)
+	}
+	nearEnd := media.Window{StartMS: 4015000, EndMS: 4071000, Count: 1}
+	if got, added := deliverySingleCompletenessWindow(nearEnd, "完整列表", 4072000); added != 0 || got.Count != 1 {
+		t.Fatalf("tiny follow-up near end should not add a candidate: %+v added=%d", got, added)
+	}
+	if times := deliverySingleCompletenessTimes([]media.VisualCue{{TimeMS: 3565500, Reason: "scene"}}, original, expanded, "完整列表"); len(times) != 1 {
+		t.Fatalf("immediate cut should not invent a later same-page candidate: %v", times)
+	}
+}
+
+func TestSingleCompletenessPairUsesCurrentPolicyOnly(t *testing.T) {
+	s := &session{cp: checkpoint{ArticleLoop: &articleLoopState{
+		ReviewRevision: domain.ArticleDeliveryV11,
+		Visual:         deliveryVisualState{Records: []deliveryVisualRecord{{LookaheadMS: 30000, Frames: []string{"before", "after"}}}},
+	}}}
+	if s.deliverySingleCompleteness() || s.deliveryFramesArePaired("before", "after") {
+		t.Fatal("V11 behavior must stay frozen")
+	}
+	s.cp.ArticleLoop.ReviewRevision = domain.CurrentArticleDelivery
+	if !s.deliverySingleCompleteness() || !s.deliveryFramesArePaired("before", "after") {
+		t.Fatal("new policy failed to keep the follow-up with its original")
+	}
+}
+
 func TestConservativeCaptionPreservesOrdinaryDescription(t *testing.T) {
 	plain := "课件列出五项能力，第六项尚未显示。"
 	if got := deliveryConservativeCaption(plain); got != plain {
@@ -133,6 +173,11 @@ func TestOverviewPairFitsSameModelInput(t *testing.T) {
 	if err := s.deliveryVisualFramesForCall(ctx, &second); err != nil || len(second.Frames) != 2 || second.Frames[0] != ids[4] || second.Frames[1] != ids[5] {
 		t.Fatalf("second call lost paired pixels: %+v %v", second.Frames, err)
 	}
+	s.cp.ArticleLoop.Visual.Records = []deliveryVisualRecord{{LookaheadMS: 30000, Frames: []string{ids[4], ids[5]}}}
+	targeted := articleLoopCall{Frames: append([]string{}, ids...)}
+	if err := s.deliveryVisualFramesForCall(ctx, &targeted); err != nil || len(targeted.Frames) != 4 {
+		t.Fatalf("first call split a targeted pair: %+v %v", targeted.Frames, err)
+	}
 }
 
 // The actual course asked for a complete list in a window ending at 34:50,
@@ -167,6 +212,35 @@ func TestCurrentDeliveryCanLookPastIncompleteSlideWindow(t *testing.T) {
 		}
 	}
 	t.Fatalf("all returned frames are before the requested boundary: %+v", r.Window)
+}
+
+func TestSingleCompletenessCaptureAndBudgetFallback(t *testing.T) {
+	s := loopFixture(t, func(http.ResponseWriter, *http.Request) { t.Error("no model call expected") }, domain.CurrentArticleDelivery)
+	ctx := context.Background()
+	s.snapshot.DurationMS = 6000
+	if _, err := s.engine.Store.Pool.Exec(ctx, "UPDATE source_snapshots SET duration_ms=6000 WHERE id=$1", s.snapshot.ID); err != nil {
+		t.Fatal(err)
+	}
+	visualVideo(t, s)
+	s.cp.ArticleLoop.Visual.Timeline = &media.VisualTimeline{DurationMS: 6000}
+	req := deliveryVisualRequest{Key: "complete", Question: "查看完整列表", StartMS: 0, EndMS: 2000, Count: 1}
+	r, err := s.captureDeliveryVisual(ctx, "single-complete", req, false)
+	if err != nil || r.Status != "captured" || len(r.Frames) != 2 || r.ChargedFrames != 2 || r.LookaheadMS == 0 {
+		t.Fatalf("single completeness capture failed: %+v %v", r, err)
+	}
+	for i, id := range r.Frames {
+		a, e := s.engine.Store.Asset(ctx, id)
+		if e != nil || a.TimeMS == nil || (i == 0 && *a.TimeMS >= req.EndMS) || (i == 1 && *a.TimeMS < req.EndMS) {
+			t.Fatalf("incorrect actual decoded time for candidate %d: %+v %v", i, a, e)
+		}
+	}
+	// Only one capture frame remains; the original request must still work.
+	s.cp.ArticleLoop.Visual.Records = append(s.cp.ArticleLoop.Visual.Records, deliveryVisualRecord{Attempted: true, ChargedFrames: 21})
+	req.Key, req.StartMS, req.EndMS = "budget", 100, 2100
+	fallback, err := s.captureDeliveryVisual(ctx, "single-budget", req, false)
+	if err != nil || fallback.Status != "captured" || len(fallback.Frames) != 1 || fallback.ChargedFrames != 1 || fallback.LookaheadMS != 0 {
+		t.Fatalf("optional follow-up consumed the remaining original frame: %+v %v", fallback, err)
+	}
 }
 
 // This caption is from the course run: the cache is a side branch, not a

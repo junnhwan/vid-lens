@@ -12,11 +12,15 @@ import (
 )
 
 func (s *session) deliveryTimeline() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12)
 }
 
 func (s *session) deliveryOverviewPairs() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12)
+}
+
+func (s *session) deliverySingleCompleteness() bool {
+	return s.cp.ArticleLoop != nil && s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12
 }
 
 func (s *session) prepareDeliveryTimeline(ctx context.Context) error {
@@ -138,15 +142,7 @@ func deliveryCompletenessWindow(w media.Window, question string, durationMS int6
 	if w.Count < 2 || w.StartMS < 0 || w.EndMS <= w.StartMS || w.EndMS > durationMS || w.EndMS-w.StartMS > 60000 {
 		return w, 0
 	}
-	q := strings.ToLower(question)
-	wantsComplete := false
-	for _, phrase := range []string{"完整", "全部", "所有项目", "最终", "后续", "complete", "entire", "fully", "final state"} {
-		if strings.Contains(q, phrase) {
-			wantsComplete = true
-			break
-		}
-	}
-	if !wantsComplete || w.EndMS >= durationMS {
+	if !deliveryWantsComplete(question) || w.EndMS >= durationMS {
 		return w, 0
 	}
 	end := min(durationMS, w.EndMS+30000)
@@ -154,6 +150,54 @@ func deliveryCompletenessWindow(w media.Window, question string, durationMS int6
 	w.StartMS = max(w.StartMS, end-60000)
 	w.EndMS = end
 	return w, added
+}
+
+func deliveryWantsComplete(question string) bool {
+	q := strings.ToLower(question)
+	for _, phrase := range []string{"完整", "全部", "所有项目", "最终", "后续", "complete", "entire", "fully", "final state"} {
+		if strings.Contains(q, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
+// deliverySingleCompletenessWindow keeps the original target as one candidate
+// while allowing a second, bounded later candidate for a completeness goal.
+func deliverySingleCompletenessWindow(w media.Window, question string, durationMS int64) (media.Window, int64) {
+	if w.Count != 1 || w.StartMS < 0 || w.EndMS <= w.StartMS || w.EndMS > durationMS || !deliveryWantsComplete(question) {
+		return w, 0
+	}
+	// Never shorten the original requested window to make space for a follow-up.
+	added := min(int64(30000), durationMS-w.EndMS, 60000-(w.EndMS-w.StartMS))
+	if added < 2000 {
+		return w, 0
+	}
+	w.EndMS += added
+	w.Count = 2
+	return w, added
+}
+
+// Preserve the candidate selected in the original range and sample later,
+// stopping before the first detected strong cut. These are candidates only:
+// neither a lack of detected cuts nor a later timestamp proves the same page.
+func deliverySingleCompletenessTimes(cues []media.VisualCue, original, expanded media.Window, question string) []int64 {
+	first := deliveryTimelineTimesForCues(cues, original, question)
+	if len(first) != 1 || expanded.EndMS <= original.EndMS {
+		return first
+	}
+	// Leave a decoding margin near the end of the source/window: the last
+	// timestamp in a video is not necessarily a decodable frame.
+	later := min(original.EndMS+15000, expanded.EndMS-500)
+	for _, cue := range cues {
+		if cue.Reason == "scene" && cue.TimeMS >= original.EndMS && cue.TimeMS <= later {
+			later = min(later, cue.TimeMS-1000)
+		}
+	}
+	if later < original.EndMS+500 {
+		return first
+	}
+	return append(first, later)
 }
 
 // A subtle, not-OCR-sampled overview can be the beginning of a gradually

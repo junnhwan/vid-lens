@@ -88,7 +88,7 @@ type deliveryVisualAllowance struct {
 }
 
 func (s *session) deliveryVisuals() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV6 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV7 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV6 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV7 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12)
 }
 
 // A syntactically valid prose save survives a malformed optional sidecar.
@@ -201,7 +201,7 @@ func (s *session) deliveryVisualAllowance(ctx context.Context, a domain.Article)
 }
 
 func deliveryVisualLimits(revision string) (int, int) {
-	if revision == domain.ArticleDeliveryV8 || revision == domain.ArticleDeliveryV9 || revision == domain.ArticleDeliveryV10 || revision == domain.ArticleDeliveryV11 {
+	if revision == domain.ArticleDeliveryV8 || revision == domain.ArticleDeliveryV9 || revision == domain.ArticleDeliveryV10 || revision == domain.ArticleDeliveryV11 || revision == domain.ArticleDeliveryV12 {
 		// The physical-image, elapsed-time and prose reserves remain unchanged.
 		return 8, 24
 	}
@@ -360,7 +360,14 @@ func (s *session) captureDeliveryVisual(ctx context.Context, key string, req del
 		}
 		w.StartMS, w.EndMS = mid-30000, mid+30000
 	}
-	if s.deliveryEfficient() && !overview && req.RefineFrom == "" && req.Crop == nil {
+	var singleOriginal media.Window
+	singleFollowup := false
+	if s.deliverySingleCompleteness() && !overview && !req.Detail && req.RefineFrom == "" && req.Crop == nil && s.cp.ArticleLoop.Visual.Timeline != nil {
+		singleOriginal = w
+		w, r.LookaheadMS = deliverySingleCompletenessWindow(w, req.Question, s.snapshot.DurationMS)
+		singleFollowup = r.LookaheadMS > 0
+	}
+	if !singleFollowup && s.deliveryEfficient() && !overview && req.RefineFrom == "" && req.Crop == nil {
 		w, r.LookaheadMS = deliveryCompletenessWindow(w, req.Question, s.snapshot.DurationMS)
 	}
 	if req.Crop != nil {
@@ -427,6 +434,13 @@ func (s *session) captureDeliveryVisual(ctx context.Context, key string, req del
 	if !a.Allowed {
 		return complete(a.Reason)
 	}
+	if singleFollowup && (a.FramesRemaining < 2 || a.Usage.Images+2 > deliveryVisualImages) {
+		// Never lose the original requested candidate just because the optional
+		// second frame does not fit the remaining capture or image allowance.
+		w, r.LookaheadMS, singleFollowup = singleOriginal, 0, false
+		w.TimesMS = s.deliveryTimelineTimes(w, req.Question)
+		r.Window = w
+	}
 	if !overview && (a.WindowsRemaining == 0 || a.FramesRemaining < w.Count) {
 		return complete("capture_limit")
 	}
@@ -455,9 +469,19 @@ func (s *session) captureDeliveryVisual(ctx context.Context, key string, req del
 		} else {
 			r.WindowScan, r.WindowChanges = "complete", len(local)
 		}
+		cues := append([]media.VisualCue{}, s.cp.ArticleLoop.Visual.Timeline.Cues...)
 		if scanErr == nil && len(local) > 0 {
-			cues := append([]media.VisualCue{}, s.cp.ArticleLoop.Visual.Timeline.Cues...)
 			cues = append(cues, local...)
+		}
+		if singleFollowup {
+			times := deliverySingleCompletenessTimes(cues, singleOriginal, w, req.Question)
+			if len(times) < 2 {
+				w, r.LookaheadMS = singleOriginal, 0
+			}
+			w.TimesMS = times
+			r.ChargedFrames = w.Count
+			r.Window = w
+		} else if scanErr == nil && len(local) > 0 {
 			w.TimesMS = deliveryTimelineTimesForCues(cues, w, req.Question)
 			r.Window = w
 		}
@@ -560,7 +584,7 @@ func (s *session) deliveryVisualFramesForCall(ctx context.Context, p *articleLoo
 		if slices.Contains(frames, id) {
 			continue
 		}
-		if s.deliveryOverviewPairs() && len(frames) == maxPerCall-1 && i+1 < len(p.Frames) && deliveryOverviewFramesArePaired(l.Visual.Records, id, p.Frames[i+1]) {
+		if s.deliveryOverviewPairs() && len(frames) == maxPerCall-1 && i+1 < len(p.Frames) && s.deliveryFramesArePaired(id, p.Frames[i+1]) {
 			// Keep the two states together for a later author call rather than
 			// asking a stateless model to remember a pixel from a previous call.
 			break
@@ -589,6 +613,21 @@ func (s *session) deliveryVisualFramesForCall(ctx context.Context, p *articleLoo
 	}
 	p.Frames = frames
 	return nil
+}
+
+func (s *session) deliveryFramesArePaired(first, second string) bool {
+	records := s.cp.ArticleLoop.Visual.Records
+	if deliveryOverviewFramesArePaired(records, first, second) {
+		return true
+	}
+	if s.deliverySingleCompleteness() {
+		for _, record := range records {
+			if !record.Overview && record.LookaheadMS > 0 && len(record.Frames) == 2 && record.Frames[0] == first && record.Frames[1] == second {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func deliveryOverviewFramesArePaired(records []deliveryVisualRecord, first, second string) bool {
