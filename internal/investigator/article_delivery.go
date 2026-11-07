@@ -3,6 +3,7 @@ package investigator
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -10,23 +11,23 @@ import (
 )
 
 func (s *session) deliveryEfficient() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV18)
 }
 
 func (s *session) deliveryResilient() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV18)
 }
 
 func (s *session) deliveryExpandedOverview() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV18)
 }
 
 func (s *session) deliveryCaptionContext() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV18)
 }
 
 func (s *session) deliveryFinalInspection() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV18)
 }
 
 func (s *session) deliveryFinalInspectionActive() bool {
@@ -34,15 +35,19 @@ func (s *session) deliveryFinalInspectionActive() bool {
 }
 
 func (s *session) deliveryLaterListCandidate() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV18)
 }
 
 func (s *session) deliveryAmbiguousDisplayMetadata() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV18)
 }
 
 func (s *session) deliveryVisualRecovery() bool {
-	return s.cp.ArticleLoop != nil && s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV18)
+}
+
+func (s *session) deliveryConservativeListPosition() bool {
+	return s.cp.ArticleLoop != nil && s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV18
 }
 
 func deliveryBatchTarget(outputTokens int) int {
@@ -117,6 +122,9 @@ func (s *session) deliverySection(in loopSection, catalog map[string]domain.Cita
 				}
 				if s.deliveryResilient() {
 					copy = deliveryConservativeNarrationFigure(copy)
+				}
+				if s.deliveryConservativeListPosition() {
+					copy = deliveryConservativeListPositionFigure(copy)
 				}
 				c.Figure = &copy
 			}
@@ -228,6 +236,22 @@ func deliveryConservativeNarrationFigure(f loopFigure) loopFigure {
 		}
 		return strings.Join(parts, "；")
 	}
+	f.Caption = safe(f.Caption)
+	f.VisibleFacts = slices.Clone(f.VisibleFacts)
+	for i := range f.VisibleFacts {
+		f.VisibleFacts[i] = safe(f.VisibleFacts[i])
+	}
+	return f
+}
+
+// Without spatial OCR verification, a model may incorrectly place the count
+// for an entire numbered list on one side. Keep only the weaker visible-item
+// statement; this intentionally drops some correct location/count detail and
+// does not verify any other part of the caption.
+var deliverySideListClaim = regexp.MustCompile(`(?:左侧|右侧)\s*(?:列出|展示|显示|排列)\s*(?:共|了)?\s*(?:[0-9]+|[一二两三四五六七八九十百]+)\s*(?:条|项|个)\s*(?:编号的?)?\s*(目标|能力|项目|任务|步骤|条目|要点|选项|要求|图标|类别)`)
+
+func deliveryConservativeListPositionFigure(f loopFigure) loopFigure {
+	safe := func(value string) string { return deliverySideListClaim.ReplaceAllString(value, "图中可见$1") }
 	f.Caption = safe(f.Caption)
 	f.VisibleFacts = slices.Clone(f.VisibleFacts)
 	for i := range f.VisibleFacts {

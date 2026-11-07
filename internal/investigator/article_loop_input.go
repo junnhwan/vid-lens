@@ -1008,6 +1008,9 @@ func (s *session) loopInput(ctx context.Context, p articleLoopCall) ([]*schema.M
 	if s.deliveryVisualRecovery() && p.Mode == "author" {
 		system += "\n演示配图应展示能帮助解释操作或结果的实际界面；仅有视频播放器的暂停封面、播放按钮或结尾状态通常不适合作为操作过程配图。收到前后候选时先判断是否为同一页，再比较哪一帧更完整。"
 	}
+	if s.deliveryConservativeListPosition() && p.Mode == "author" {
+		system += "\n描述编号列表时注意实际分栏，不要把整页条目数量误写成左侧或右侧的数量；位置无法确认时只描述图中可见的条目。"
+	}
 	input := []*schema.Message{schema.SystemMessage(system), schema.UserMessage(string(domain.JSON(payload)))}
 	var candidatePayload map[string]any
 	if p.Mode == "review" && s.cp.ExecutionContract.Version == domain.ArticleLoopV2 {

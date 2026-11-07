@@ -162,7 +162,7 @@ func (s *session) initializeArticleLoop() {
 			s.cp.ArticleLoop.ReviewRevision = s.cp.ArticleDeliveryPolicy
 			s.cp.ArticleLoop.OutputTokens = min(s.profile.MaxOutputTokens, 8192)
 			s.cp.ArticleLoop.OutputSections = 2
-			if s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV9 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV10 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV11 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV12 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV13 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV14 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV15 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV16 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV17 {
+			if s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV9 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV10 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV11 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV12 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV13 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV14 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV15 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV16 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV17 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV18 {
 				s.cp.ArticleLoop.OutputTokens = min(s.profile.MaxOutputTokens, 10000)
 				s.cp.ArticleLoop.OutputSections = deliveryBatchTarget(s.cp.ArticleLoop.OutputTokens)
 			}
