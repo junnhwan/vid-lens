@@ -13,6 +13,16 @@ import (
 // A repeated identical display title has no authority over article data. Keep
 // strict duplicate rejection for every other key, including nested objects.
 func deliveryDeduplicateActivityTitle(raw []byte) ([]byte, bool, error) {
+	return deliveryRepairActivityTitle(raw, false)
+}
+
+// An ambiguous display-only title can be omitted entirely. Never choose a
+// conflicting value, and keep business fields and nested objects strict.
+func deliveryDropAmbiguousActivityTitle(raw []byte) ([]byte, bool, error) {
+	return deliveryRepairActivityTitle(raw, true)
+}
+
+func deliveryRepairActivityTitle(raw []byte, dropAmbiguous bool) ([]byte, bool, error) {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	start, err := d.Token()
 	if err != nil || start != json.Delim('{') {
@@ -20,6 +30,7 @@ func deliveryDeduplicateActivityTitle(raw []byte) ([]byte, bool, error) {
 	}
 	fields := map[string]json.RawMessage{}
 	changed := false
+	discardTitle := false
 	for d.More() {
 		token, err := d.Token()
 		if err != nil {
@@ -39,9 +50,10 @@ func deliveryDeduplicateActivityTitle(raw []byte) ([]byte, bool, error) {
 		if previous, exists := fields[key]; exists {
 			var first, second string
 			previous, value = bytes.TrimSpace(previous), bytes.TrimSpace(value)
-			if key != "activity_title" || len(previous) == 0 || previous[0] != '"' || len(value) == 0 || value[0] != '"' || json.Unmarshal(previous, &first) != nil || json.Unmarshal(value, &second) != nil || first != second {
+			if key != "activity_title" || len(previous) == 0 || previous[0] != '"' || len(value) == 0 || value[0] != '"' || json.Unmarshal(previous, &first) != nil || json.Unmarshal(value, &second) != nil || (first != second && !dropAmbiguous) {
 				return nil, false, fmt.Errorf("duplicate JSON key at $.%s", key)
 			}
+			discardTitle = discardTitle || first != second
 			changed = true
 			continue
 		}
@@ -56,6 +68,9 @@ func deliveryDeduplicateActivityTitle(raw []byte) ([]byte, bool, error) {
 	}
 	if !changed {
 		return raw, false, nil
+	}
+	if discardTitle {
+		delete(fields, "activity_title")
 	}
 	return domain.JSON(fields), true, nil
 }

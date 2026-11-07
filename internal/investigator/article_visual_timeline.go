@@ -12,19 +12,19 @@ import (
 )
 
 func (s *session) deliveryTimeline() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16)
 }
 
 func (s *session) deliveryOverviewPairs() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16)
 }
 
 func (s *session) deliverySingleCompleteness() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16)
 }
 
 func (s *session) deliveryListComparison() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16)
 }
 
 type deliveryOverviewGroup struct {
@@ -305,6 +305,14 @@ func deliveryListGoal(question string) bool {
 }
 
 func deliveryListComparisonTimes(cues []media.VisualCue, original, expanded media.Window, question string) []int64 {
+	return deliveryListComparisonTimesWithLead(cues, original, expanded, question, 15000)
+}
+
+func deliveryListComparisonTimesLater(cues []media.VisualCue, original, expanded media.Window, question string) []int64 {
+	return deliveryListComparisonTimesWithLead(cues, original, expanded, question, 30000)
+}
+
+func deliveryListComparisonTimesWithLead(cues []media.VisualCue, original, expanded media.Window, question string, minimumLeadMS int64) []int64 {
 	fallback := deliveryTimelineTimesForCues(cues, expanded, question)
 	if original.Count != 2 || expanded.Count != 2 || expanded.EndMS <= original.EndMS {
 		return fallback
@@ -319,7 +327,10 @@ func deliveryListComparisonTimes(cues []media.VisualCue, original, expanded medi
 	if len(first) != 1 {
 		return fallback
 	}
-	later := min(max(first[0]+15000, original.EndMS), first[0]+45000, expanded.EndMS-500)
+	// A wide request can be narrowed around an early cue; merely reaching the
+	// narrowed boundary may still precede the final item. Give later states a
+	// longer opportunity while preserving the same window and scene limits.
+	later := min(max(first[0]+minimumLeadMS, original.EndMS), first[0]+45000, expanded.EndMS-500)
 	for _, cue := range cues {
 		if cue.Reason == "scene" && cue.TimeMS > first[0]+1000 && cue.TimeMS <= later {
 			later = min(later, cue.TimeMS-1000)

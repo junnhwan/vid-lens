@@ -162,7 +162,7 @@ func (s *session) initializeArticleLoop() {
 			s.cp.ArticleLoop.ReviewRevision = s.cp.ArticleDeliveryPolicy
 			s.cp.ArticleLoop.OutputTokens = min(s.profile.MaxOutputTokens, 8192)
 			s.cp.ArticleLoop.OutputSections = 2
-			if s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV9 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV10 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV11 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV12 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV13 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV14 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV15 {
+			if s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV9 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV10 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV11 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV12 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV13 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV14 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV15 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV16 {
 				s.cp.ArticleLoop.OutputTokens = min(s.profile.MaxOutputTokens, 10000)
 				s.cp.ArticleLoop.OutputSections = deliveryBatchTarget(s.cp.ArticleLoop.OutputTokens)
 			}
@@ -484,7 +484,11 @@ func (s *session) applyLoopResponse(ctx context.Context, p articleLoopCall, msg 
 	name, raw, err := loopArguments(action)
 	metadataRepaired := false
 	if err != nil && s.deliveryResilient() && p.Mode == "author" && name == loopSaveTool && action != nil && len(action.ToolCalls) == 1 && strings.TrimSpace(action.Content) == "" {
-		if repaired, changed, repairErr := deliveryDeduplicateActivityTitle(raw); repairErr == nil && changed {
+		repair := deliveryDeduplicateActivityTitle
+		if s.deliveryAmbiguousDisplayMetadata() {
+			repair = deliveryDropAmbiguousActivityTitle
+		}
+		if repaired, changed, repairErr := repair(raw); repairErr == nil && changed {
 			raw, err = repaired, nil
 			metadataRepaired = true
 		}
