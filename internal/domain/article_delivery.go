@@ -34,10 +34,14 @@ const ArticleDeliveryV8 = "delivery-first-2026-11-07-v8"
 // successful recovery, and makes completeness searches/captions conservative.
 // V8 and all older in-flight checkpoints retain their original behavior.
 const ArticleDeliveryV9 = "delivery-first-2026-11-07-v9"
-const CurrentArticleDelivery = ArticleDeliveryV9
+
+// V10 supplies a later paired overview for a bounded set of likely
+// progressively revealed slides. Older runs keep their original overview.
+const ArticleDeliveryV10 = "delivery-first-2026-11-07-v10"
+const CurrentArticleDelivery = ArticleDeliveryV10
 
 func ArticleDeliveryPolicy(revision string) bool {
-	return revision == ArticleDeliveryV1 || revision == ArticleDeliveryV2 || revision == ArticleDeliveryV3 || revision == ArticleDeliveryV4 || revision == ArticleDeliveryV5 || revision == ArticleDeliveryV6 || revision == ArticleDeliveryV7 || revision == ArticleDeliveryV8 || revision == ArticleDeliveryV9
+	return revision == ArticleDeliveryV1 || revision == ArticleDeliveryV2 || revision == ArticleDeliveryV3 || revision == ArticleDeliveryV4 || revision == ArticleDeliveryV5 || revision == ArticleDeliveryV6 || revision == ArticleDeliveryV7 || revision == ArticleDeliveryV8 || revision == ArticleDeliveryV9 || revision == ArticleDeliveryV10
 }
 
 type ArticleAdvice struct {

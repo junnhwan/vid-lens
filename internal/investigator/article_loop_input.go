@@ -103,25 +103,36 @@ func (s *session) prepareLoopFrames(ctx context.Context) error {
 	bins := min(4, max(1, s.profile.OverviewBins))
 	if s.deliveryTimeline() {
 		// Keep most of the existing 24 physical image inputs for targeted work;
-		// overview frames are sent at most four per call and retries still count.
+		// V10 may send five to keep adjacent comparisons together. Every image
+		// and retry still counts against the physical input budget.
 		bins = min(8, max(1, 2*s.profile.OverviewBins))
 	}
 	if s.snapshot.DurationMS < 60000 {
 		bins = min(bins, 2)
 	}
+	overviewPairs := 0
 	for i := 0; i < bins; i++ {
+		start := s.snapshot.DurationMS * int64(i) / int64(bins)
+		end := s.snapshot.DurationMS * int64(i+1) / int64(bins)
 		t := s.snapshot.DurationMS * int64(2*i+1) / int64(2*bins)
 		if s.deliveryTimeline() && s.cp.ArticleLoop.Visual.Timeline != nil {
-			start := s.snapshot.DurationMS * int64(i) / int64(bins)
-			end := s.snapshot.DurationMS * int64(i+1) / int64(bins)
 			if times := s.deliveryTimelineTimes(media.Window{StartMS: start, EndMS: end, Count: 1}, ""); len(times) == 1 {
 				t = times[0]
 			}
 		}
 		if s.deliveryVisuals() {
-			_, err := s.captureDeliveryVisual(ctx, fmt.Sprint("overview:", i), deliveryVisualRequest{Key: fmt.Sprint("overview:", i), Question: "取得用于理解视频的实际候选画面", StartMS: max(int64(0), t-1), EndMS: min(s.snapshot.DurationMS, t+1)}, true)
+			first, err := s.captureDeliveryVisual(ctx, fmt.Sprint("overview:", i), deliveryVisualRequest{Key: fmt.Sprint("overview:", i), Question: "取得用于理解视频的实际候选画面", StartMS: max(int64(0), t-1), EndMS: min(s.snapshot.DurationMS, t+1)}, true)
 			if err != nil {
 				return err
+			}
+			if s.deliveryOverviewPairs() && overviewPairs < 4 && first.Status == "captured" && s.cp.ArticleLoop.Visual.Timeline != nil {
+				if later, ok := deliveryOverviewFollowup(s.cp.ArticleLoop.Visual.Timeline.Cues, t, start, end); ok {
+					overviewPairs++
+					_, err = s.captureDeliveryVisual(ctx, fmt.Sprint("overview-followup:", i), deliveryVisualRequest{Key: fmt.Sprint("overview-followup:", i), Question: "与前一张概览比较，查看画面稍后的状态", StartMS: max(int64(0), later-1), EndMS: min(s.snapshot.DurationMS, later+1)}, true)
+					if err != nil {
+						return err
+					}
+				}
 			}
 			continue
 		}
@@ -409,7 +420,11 @@ func (s *session) prepareLoopCall(ctx context.Context) (*articleLoopCall, []*sch
 		// Narrow only the delivered workspace, never the immutable transcript or
 		// unread obligation. All omitted ranges stay visible in remaining_sources.
 		if s.deliveryVisuals() && len(p.Frames) > 0 {
-			p.Frames = p.Frames[:len(p.Frames)/2]
+			keep := len(p.Frames) / 2
+			if s.deliveryOverviewPairs() && keep > 0 && keep < len(p.Frames) && deliveryOverviewFramesArePaired(l.Visual.Records, p.Frames[keep-1], p.Frames[keep]) {
+				keep--
+			}
+			p.Frames = p.Frames[:keep]
 			continue
 		}
 		if len(p.Sections) > 1 {
@@ -909,6 +924,9 @@ func (s *session) loopInput(ctx context.Context, p articleLoopCall) ([]*schema.M
 			if s.deliveryEfficient() {
 				system = strings.Replace(system, "每次只写少量完整章节，建议1–2章，控制在本次output_tokens内，避免一次输出整篇长文。", "每次在本次output_tokens内尽量保存更多完整章节，参考current_call.recommended_max_sections；短素材可一次完成，较长素材分批，不为减少调用删减关键内容。", 1)
 				system += "\n如果课件、列表或演示需要最后的完整状态，在截图问题中明确写出‘完整’或‘最终’；程序可能在原请求之后有界补看，回执同时保留原请求范围和实际取帧范围。选图时比较实际像素；图示连接关系无法确认时只描述标题和可见要点，不把连线猜成有向链。"
+				if s.deliveryOverviewPairs() {
+					system += "\n相邻的概览帧有时是稍早和稍后的候选；它们也可能是不同画面。仅当实际像素表明属于同一页且后者更完整时，优先使用更完整的一张，不得仅凭时间推断内容。"
+				}
 			}
 			if s.deliveryTimeline() {
 				system += "\n" + deliveryTimelineInstructions

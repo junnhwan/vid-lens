@@ -12,7 +12,11 @@ import (
 )
 
 func (s *session) deliveryTimeline() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10)
+}
+
+func (s *session) deliveryOverviewPairs() bool {
+	return s.cp.ArticleLoop != nil && s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10
 }
 
 func (s *session) prepareDeliveryTimeline(ctx context.Context) error {
@@ -150,6 +154,47 @@ func deliveryCompletenessWindow(w media.Window, question string, durationMS int6
 	w.StartMS = max(w.StartMS, end-60000)
 	w.EndMS = end
 	return w, added
+}
+
+// A subtle, not-OCR-sampled overview can be the beginning of a gradually
+// revealed slide. Supply a later periodic frame alongside it when there is no
+// detected strong cut between them. This is only a hypothesis: the writer
+// must compare the delivered pixels rather than assume they show the same page.
+func deliveryOverviewFollowup(cues []media.VisualCue, base, binStart, binEnd int64) (int64, bool) {
+	eligible := false
+	for _, cue := range cues {
+		if cue.TimeMS == base && cue.Reason == "subtle_change" && strings.TrimSpace(cue.OCR) == "" {
+			eligible = true
+			break
+		}
+	}
+	if !eligible {
+		return 0, false
+	}
+	best, distance := int64(-1), int64(1<<62)
+	for _, cue := range cues {
+		if cue.Reason != "periodic" || cue.TimeMS < base+20000 || cue.TimeMS > base+60000 || cue.TimeMS < binStart || cue.TimeMS >= binEnd {
+			continue
+		}
+		cut := false
+		for _, between := range cues {
+			if between.TimeMS > base && between.TimeMS < cue.TimeMS && between.Reason == "scene" {
+				cut = true
+				break
+			}
+		}
+		if cut {
+			continue
+		}
+		d := cue.TimeMS - (base + 45000)
+		if d < 0 {
+			d = -d
+		}
+		if d < distance {
+			best, distance = cue.TimeMS, d
+		}
+	}
+	return best, best >= 0
 }
 
 func deliveryTimelineTimesForCues(cues []media.VisualCue, w media.Window, question string) []int64 {

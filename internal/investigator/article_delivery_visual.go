@@ -88,7 +88,7 @@ type deliveryVisualAllowance struct {
 }
 
 func (s *session) deliveryVisuals() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV6 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV7 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV6 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV7 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10)
 }
 
 // A syntactically valid prose save survives a malformed optional sidecar.
@@ -201,7 +201,7 @@ func (s *session) deliveryVisualAllowance(ctx context.Context, a domain.Article)
 }
 
 func deliveryVisualLimits(revision string) (int, int) {
-	if revision == domain.ArticleDeliveryV8 || revision == domain.ArticleDeliveryV9 {
+	if revision == domain.ArticleDeliveryV8 || revision == domain.ArticleDeliveryV9 || revision == domain.ArticleDeliveryV10 {
 		// The physical-image, elapsed-time and prose reserves remain unchanged.
 		return 8, 24
 	}
@@ -552,9 +552,18 @@ func (s *session) deliveryVisualFramesForCall(ctx context.Context, p *articleLoo
 		return err
 	}
 	frames := []string{}
-	for _, id := range p.Frames {
+	maxPerCall := 4
+	if s.deliveryOverviewPairs() {
+		maxPerCall = 5
+	}
+	for i, id := range p.Frames {
 		if slices.Contains(frames, id) {
 			continue
+		}
+		if s.deliveryOverviewPairs() && len(frames) == maxPerCall-1 && i+1 < len(p.Frames) && deliveryOverviewFramesArePaired(l.Visual.Records, id, p.Frames[i+1]) {
+			// Keep the two states together for a later author call rather than
+			// asking a stateless model to remember a pixel from a previous call.
+			break
 		}
 		a, _, err := s.engine.Media.ReadImage(ctx, s.claim, id)
 		if err != nil {
@@ -574,12 +583,27 @@ func (s *session) deliveryVisualFramesForCall(ctx context.Context, p *articleLoo
 		usage.EstimatedTokens += tokens
 		usage.Bytes += a.Bytes
 		frames = append(frames, id)
-		if len(frames) == 4 {
+		if len(frames) == maxPerCall {
 			break
 		}
 	}
 	p.Frames = frames
 	return nil
+}
+
+func deliveryOverviewFramesArePaired(records []deliveryVisualRecord, first, second string) bool {
+	for _, before := range records {
+		if !before.Overview || !strings.HasPrefix(before.Goal, "overview:") || !slices.Contains(before.Frames, first) {
+			continue
+		}
+		goal := "overview-followup:" + strings.TrimPrefix(before.Goal, "overview:")
+		for _, after := range records {
+			if after.Overview && after.Goal == goal && slices.Contains(after.Frames, second) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (s *session) placeDeliveryFigures(ctx context.Context, d *articleLoopDraft, placements []deliveryFigurePlacement, receipt *loopReceipt, catalog map[string]domain.Citation) error {

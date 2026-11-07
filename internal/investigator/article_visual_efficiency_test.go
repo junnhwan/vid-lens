@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -70,6 +72,65 @@ func TestWritingBatchAdaptsToAvailableOutput(t *testing.T) {
 		if got := deliveryBatchTarget(tc.tokens); got != tc.want {
 			t.Fatalf("output budget %d: got %d, want %d", tc.tokens, got, tc.want)
 		}
+	}
+}
+
+func TestOverviewFollowupFindsLaterStateWithoutCrossingCut(t *testing.T) {
+	cues := []media.VisualCue{
+		{TimeMS: 2712460, Reason: "subtle_change", ChangeScore: 1.375},
+		{TimeMS: 2715188, Reason: "periodic"},
+		{TimeMS: 2757605, Reason: "periodic"},
+	}
+	got, ok := deliveryOverviewFollowup(cues, 2712460, 2545000, 3054000)
+	if !ok || got != 2757605 {
+		t.Fatalf("missing later overview for course slide: %d %v", got, ok)
+	}
+	cues = append(cues, media.VisualCue{TimeMS: 2730000, Reason: "scene", ChangeScore: 5})
+	if _, ok = deliveryOverviewFollowup(cues, 2712460, 2545000, 3054000); ok {
+		t.Fatal("must not assume a later periodic frame matches across a strong cut")
+	}
+	cues = cues[:3]
+	cues[0].OCR = "readable known content"
+	if _, ok = deliveryOverviewFollowup(cues, 2712460, 2545000, 3054000); ok {
+		t.Fatal("already sampled overview should not automatically spend another frame")
+	}
+}
+
+func TestOverviewPairFitsSameModelInput(t *testing.T) {
+	s := loopFixture(t, func(http.ResponseWriter, *http.Request) { t.Error("no model call expected") }, domain.CurrentArticleDelivery)
+	ctx := context.Background()
+	assets, err := s.engine.Store.RunFrames(ctx, s.claim.Run.ID)
+	if err != nil || len(assets) == 0 {
+		t.Fatalf("fixture frame unavailable: %v", err)
+	}
+	seed := assets[0]
+	pixels, err := os.ReadFile(filepath.Join(s.engine.Config.DataDir, seed.StorageKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{seed.ID}
+	for i := 0; i < 5; i++ {
+		a := seed
+		a.ID, a.StorageKey = domain.ID(), domain.ID()+".jpg"
+		if err := os.WriteFile(filepath.Join(s.engine.Config.DataDir, a.StorageKey), pixels, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.engine.Store.AddAsset(ctx, s.claim, a); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, a.ID)
+	}
+	s.cp.ArticleLoop.Visual.Records = []deliveryVisualRecord{
+		{Overview: true, Goal: "overview:3", Frames: []string{ids[4]}},
+		{Overview: true, Goal: "overview-followup:3", Frames: []string{ids[5]}},
+	}
+	first := articleLoopCall{Frames: append([]string{}, ids...)}
+	if err := s.deliveryVisualFramesForCall(ctx, &first); err != nil || len(first.Frames) != 4 {
+		t.Fatalf("first call split a pair: %+v %v", first.Frames, err)
+	}
+	second := articleLoopCall{Frames: append([]string{}, ids[4:]...)}
+	if err := s.deliveryVisualFramesForCall(ctx, &second); err != nil || len(second.Frames) != 2 || second.Frames[0] != ids[4] || second.Frames[1] != ids[5] {
+		t.Fatalf("second call lost paired pixels: %+v %v", second.Frames, err)
 	}
 }
 
