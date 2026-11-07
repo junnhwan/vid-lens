@@ -8,7 +8,7 @@ import (
 )
 
 func (s *session) deliveryConceptMaps() bool {
-	return s.cp.ArticleLoop != nil && s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV7
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV7 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8)
 }
 
 func decodeDeliveryConceptMapWrite(raw []byte, in *loopSaveInput) error {

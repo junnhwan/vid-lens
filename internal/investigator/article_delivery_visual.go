@@ -60,6 +60,9 @@ type deliveryVisualRecord struct {
 	Attempted      bool          `json:"attempted,omitempty"`
 	ChargedFrames  int           `json:"charged_frames"`
 	ElapsedMS      int64         `json:"elapsed_ms"`
+	WindowScan     string        `json:"window_scan,omitempty"`
+	WindowChanges  int           `json:"window_changes,omitempty"`
+	WindowScanMS   int64         `json:"window_scan_ms,omitempty"`
 	Status         string        `json:"status"`
 }
 
@@ -68,6 +71,7 @@ type deliveryVisualState struct {
 	PixelsClosed    bool                   `json:"pixels_closed,omitempty"`
 	StandaloneSlots []int                  `json:"standalone_slots,omitempty"`
 	Records         []deliveryVisualRecord `json:"records,omitempty"`
+	Timeline        *media.VisualTimeline  `json:"timeline,omitempty"`
 }
 
 type deliveryVisualAllowance struct {
@@ -83,7 +87,7 @@ type deliveryVisualAllowance struct {
 }
 
 func (s *session) deliveryVisuals() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV6 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV7)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV6 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV7 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8)
 }
 
 // A syntactically valid prose save survives a malformed optional sidecar.
@@ -150,7 +154,8 @@ func (s *session) deliveryProseReserve(a domain.Article) int {
 
 func (s *session) deliveryVisualAllowance(ctx context.Context, a domain.Article) (deliveryVisualAllowance, error) {
 	l := s.cp.ArticleLoop
-	out := deliveryVisualAllowance{WindowsRemaining: deliveryVisualWindows, FramesRemaining: deliveryVisualFrames, StandaloneRemaining: max(0, deliveryVisualStandalone-len(l.Visual.StandaloneSlots)), CaptureMSRemaining: deliveryVisualCaptureMS, ProseCallsReserved: s.deliveryProseReserve(a)}
+	windows, frames := deliveryVisualLimits(l.ReviewRevision)
+	out := deliveryVisualAllowance{WindowsRemaining: windows, FramesRemaining: frames, StandaloneRemaining: max(0, deliveryVisualStandalone-len(l.Visual.StandaloneSlots)), CaptureMSRemaining: deliveryVisualCaptureMS, ProseCallsReserved: s.deliveryProseReserve(a)}
 	for _, r := range l.Visual.Records {
 		out.CaptureMSRemaining -= r.ElapsedMS
 		if !r.Overview && r.Attempted {
@@ -187,6 +192,14 @@ func (s *session) deliveryVisualAllowance(ctx context.Context, a domain.Article)
 		out.Allowed = true
 	}
 	return out, nil
+}
+
+func deliveryVisualLimits(revision string) (int, int) {
+	if revision == domain.ArticleDeliveryV8 {
+		// The physical-image, elapsed-time and prose reserves remain unchanged.
+		return 8, 24
+	}
+	return deliveryVisualWindows, deliveryVisualFrames
 }
 
 func (s *session) deliveryFrameID(alias string, seen bool) string {
@@ -336,6 +349,9 @@ func (s *session) captureDeliveryVisual(ctx context.Context, key string, req del
 	// optional tool parameter. Never turn an out-of-video request into evidence.
 	if !overview && req.RefineFrom == "" && req.Crop == nil && w.StartMS >= 0 && w.EndMS <= s.snapshot.DurationMS && w.EndMS-w.StartMS > 60000 && w.EndMS-w.StartMS <= 180000 {
 		mid := w.StartMS + (w.EndMS-w.StartMS)/2
+		if s.deliveryTimeline() && s.cp.ArticleLoop.Visual.Timeline != nil {
+			mid = deliveryTimelineNarrowCenter(s.cp.ArticleLoop.Visual.Timeline.Cues, req.Question, w.StartMS, w.EndMS, mid)
+		}
 		w.StartMS, w.EndMS = mid-30000, mid+30000
 	}
 	if req.Crop != nil {
@@ -361,6 +377,9 @@ func (s *session) captureDeliveryVisual(ctx context.Context, key string, req del
 	r.Window = w
 	if w.StartMS < 0 || w.EndMS <= w.StartMS || w.EndMS > s.snapshot.DurationMS || w.EndMS-w.StartMS > 60000 {
 		return complete("invalid_time_window")
+	}
+	if s.deliveryTimeline() && s.cp.ArticleLoop.Visual.Timeline != nil && !overview && req.RefineFrom == "" && req.Crop == nil {
+		w.TimesMS = s.deliveryTimelineTimes(w, req.Question)
 	}
 	if req.RefineFrom != "" {
 		id := s.deliveryFrameID(req.RefineFrom, true)
@@ -416,6 +435,24 @@ func (s *session) captureDeliveryVisual(ctx context.Context, key string, req del
 	}
 	child, cancel := context.WithTimeout(ctx, time.Duration(limit)*time.Millisecond)
 	started := time.Now()
+	if s.deliveryTimeline() && s.cp.ArticleLoop.Visual.Timeline != nil && !overview && req.RefineFrom == "" && req.Crop == nil {
+		// A low-cost whole-video index can miss a short change. Investigate the
+		// requested window more densely, under the same capture/time budget.
+		scanStarted := time.Now()
+		local, scanErr := s.engine.Media.VisualWindowChanges(child, s.claim, w.StartMS, w.EndMS)
+		r.WindowScanMS = max(int64(1), time.Since(scanStarted).Milliseconds())
+		if scanErr != nil {
+			r.WindowScan = "unavailable_fallback"
+		} else {
+			r.WindowScan, r.WindowChanges = "complete", len(local)
+		}
+		if scanErr == nil && len(local) > 0 {
+			cues := append([]media.VisualCue{}, s.cp.ArticleLoop.Visual.Timeline.Cues...)
+			cues = append(cues, local...)
+			w.TimesMS = deliveryTimelineTimesForCues(cues, w, req.Question)
+			r.Window = w
+		}
+	}
 	out, captureErr := s.engine.Media.Inspect(child, s.claim, "article-visual:media:"+store.Hash(w), req.Question, w, nil)
 	cancel()
 	r.ElapsedMS = max(int64(1), time.Since(started).Milliseconds())

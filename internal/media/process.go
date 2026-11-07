@@ -73,9 +73,18 @@ func commandOutputLimit(ctx context.Context, name string, args []string, dir str
 }
 
 func commandOutputLogged(ctx context.Context, name string, args []string, dir string, quota int64, stall time.Duration, log *boundedBuffer, limit int) ([]byte, error) {
+	return commandOutputLoggedEnv(ctx, name, args, dir, quota, stall, log, limit, nil)
+}
+
+// Extra environment applies only to this child process; never change the
+// worker's environment while other media tasks are running.
+func commandOutputLoggedEnv(ctx context.Context, name string, args []string, dir string, quota int64, stall time.Duration, log *boundedBuffer, limit int, extraEnv []string) ([]byte, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, name, args...)
+	if len(extraEnv) > 0 {
+		cmd.Env = append(os.Environ(), extraEnv...)
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		if cmd.Process == nil {

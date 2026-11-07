@@ -68,6 +68,11 @@ func (s *session) loopAllSourceAliases() []string {
 }
 func (s *session) prepareLoopFrames(ctx context.Context) error {
 	l := s.cp.ArticleLoop
+	if s.deliveryTimeline() && l.Visual.Timeline == nil {
+		if err := s.prepareDeliveryTimeline(ctx); err != nil {
+			return err
+		}
+	}
 	if s.deliveryVisuals() && l.Visual.OverviewDone {
 		return nil
 	}
@@ -96,11 +101,23 @@ func (s *session) prepareLoopFrames(ctx context.Context) error {
 		return nil
 	}
 	bins := min(4, max(1, s.profile.OverviewBins))
+	if s.deliveryTimeline() {
+		// Keep most of the existing 24 physical image inputs for targeted work;
+		// overview frames are sent at most four per call and retries still count.
+		bins = min(8, max(1, 2*s.profile.OverviewBins))
+	}
 	if s.snapshot.DurationMS < 60000 {
 		bins = min(bins, 2)
 	}
 	for i := 0; i < bins; i++ {
 		t := s.snapshot.DurationMS * int64(2*i+1) / int64(2*bins)
+		if s.deliveryTimeline() && s.cp.ArticleLoop.Visual.Timeline != nil {
+			start := s.snapshot.DurationMS * int64(i) / int64(bins)
+			end := s.snapshot.DurationMS * int64(i+1) / int64(bins)
+			if times := s.deliveryTimelineTimes(media.Window{StartMS: start, EndMS: end, Count: 1}, ""); len(times) == 1 {
+				t = times[0]
+			}
+		}
 		if s.deliveryVisuals() {
 			_, err := s.captureDeliveryVisual(ctx, fmt.Sprint("overview:", i), deliveryVisualRequest{Key: fmt.Sprint("overview:", i), Question: "取得用于理解视频的实际候选画面", StartMS: max(int64(0), t-1), EndMS: min(s.snapshot.DurationMS, t+1)}, true)
 			if err != nil {
@@ -468,6 +485,9 @@ func (s *session) loopInput(ctx context.Context, p articleLoopCall) ([]*schema.M
 			}
 			payload["visual_budget"] = map[string]any{"allowance": allowance, "minimum_figures": 0, "maximum_standalone_calls": deliveryVisualStandalone, "maximum_refinements_per_goal": 1, "maximum_physical_image_inputs": deliveryVisualImages, "maximum_estimated_image_tokens": deliveryVisualTokens, "maximum_image_bytes": deliveryVisualBytes, "instruction": "Optional screenshots share total sends/time with prose. Save prose first; prefer visual_requests in the same save. When disabled, omit the image and finish the complete article."}
 			payload["visual_requests"] = l.Visual.Records
+			if s.deliveryTimeline() && l.Visual.Timeline != nil {
+				payload["visual_timeline_navigation"] = s.deliveryTimelineNavigation(p.Sources, p.Slot)
+			}
 		}
 		payload["completion_budget"] = map[string]any{"remaining_logical_author_calls": max(0, l.Budget.Calls-s.cp.Calls-max(1, l.ReviewReserve)), "review_calls_reserved": max(1, l.ReviewReserve), "instruction": "Use finish=true with your final complete save_sections action so the independent review fits the remaining budget; a separate finish_article consumes another author call. Do not request finish while required content is missing."}
 		if s.deliveryFirst() {
@@ -883,6 +903,9 @@ func (s *session) loopInput(ctx context.Context, p articleLoopCall) ([]*schema.M
 		system = deliveryAuthorInstructions + "\n" + loopArticleFirstInstructions
 		if s.deliveryVisuals() {
 			system = deliveryAuthorInstructions + "\n" + deliveryVisualInstructions
+			if s.deliveryTimeline() {
+				system += "\n" + deliveryTimelineInstructions
+			}
 		}
 		if s.deliveryNavigation() {
 			system += "\n" + deliveryNavigationInstructions

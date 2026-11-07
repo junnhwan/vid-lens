@@ -2,6 +2,8 @@
 
 The backend runs one Go process containing the API, separate generation/Q&A/maintenance Asynq pools, Outbox delivery and reconciliation. It does not serve a frontend. Read `README.md` for prerequisites and test commands.
 
+For visual text navigation, install Tesseract with English and Simplified Chinese language data. The backend image includes them. On a native installation, the available supported languages are recorded with the OCR results; if Tesseract or both language packages are unavailable, image sampling still works without OCR navigation. OCR is a search hint; visual claims still require the model to receive the actual video frame.
+
 ## New environment
 
 Use `compose.backend.yaml` for fresh, independently named volumes, or connect existing dedicated PostgreSQL/Redis instances. Do not run a second stack on occupied ports. Redis requires `noeviction` and persistent storage. PostgreSQL migrations are embedded and serialized with a database advisory lock.

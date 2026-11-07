@@ -23,6 +23,7 @@ type Window struct {
 	Count   int          `json:"count"`
 	Mode    string       `json:"mode"`
 	Crop    *domain.Crop `json:"crop,omitempty"`
+	TimesMS []int64      `json:"times_ms,omitempty"`
 }
 type Inspection struct {
 	SchemaVersion int            `json:"schema_version"`
@@ -77,6 +78,16 @@ func (s *Service) Inspect(ctx context.Context, c domain.Claim, key, question str
 	if w.Count < 1 || w.Count > 6 {
 		return result, domain.Err(422, "INVALID_ARGUMENT", "单次最多提取六帧。")
 	}
+	if len(w.TimesMS) > 0 {
+		if w.Crop != nil || len(w.TimesMS) != w.Count {
+			return result, domain.Err(422, "INVALID_ARGUMENT", "指定时间点必须与窗口帧数一致。")
+		}
+		for i, t := range w.TimesMS {
+			if t < w.StartMS || t >= w.EndMS || i > 0 && t <= w.TimesMS[i-1] {
+				return result, domain.Err(422, "INVALID_ARGUMENT", "指定时间点必须有序且位于窗口内。")
+			}
+		}
+	}
 	snap, e := s.Store.Snapshot(ctx, *c.Run.SnapshotID)
 	if e != nil {
 		return result, e
@@ -127,6 +138,9 @@ func (s *Service) Inspect(ctx context.Context, c domain.Claim, key, question str
 	var total int64
 	for i := 0; i < w.Count; i++ {
 		requested := w.StartMS + (w.EndMS-w.StartMS)*int64(2*i+1)/int64(2*w.Count)
+		if len(w.TimesMS) > 0 {
+			requested = w.TimesMS[i]
+		}
 		if w.Crop != nil {
 			requested = *parent.RequestedTimeMS
 		}

@@ -107,7 +107,7 @@ VidLens 面向桌面浏览器，把 B 站或 YouTube 视频整理成带章节、
 
 ## 本地开发
 
-需要 Go 1.26+、Node.js 22+、PostgreSQL 17、Redis 7 和 FFmpeg；Windows 上运行后端需使用 Linux/Docker 环境。完整步骤见[启动与配置](docs/backend/startup.md)。
+需要 Go 1.26+、Node.js 22+、PostgreSQL 17、Redis 7 和 FFmpeg；Windows 上运行后端需使用 Linux/Docker 环境。安装 Tesseract 及中英文语言数据可为视频画面生成 OCR 导航线索；未安装时仍可处理视频，但缺少这部分文字线索。完整步骤见[启动与配置](docs/backend/startup.md)。
 
 ## 文档
 
