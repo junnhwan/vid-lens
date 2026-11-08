@@ -173,10 +173,13 @@ func (s *session) deliveryProseReserve(a domain.Article) int {
 	return max(2, (chars+charsPerCall-1)/charsPerCall+1)
 }
 
-func (s *session) deliveryVisualAllowance(ctx context.Context, a domain.Article) (deliveryVisualAllowance, error) {
+func (s *session) deliveryVisualAllowance(ctx context.Context, a domain.Article, proseComplete bool) (deliveryVisualAllowance, error) {
 	l := s.cp.ArticleLoop
 	windows, frames := deliveryVisualLimits(l.ReviewRevision)
 	out := deliveryVisualAllowance{WindowsRemaining: windows, FramesRemaining: frames, StandaloneRemaining: max(0, deliveryVisualStandalone-len(l.Visual.StandaloneSlots)), CaptureMSRemaining: deliveryVisualCaptureMS, ProseCallsReserved: s.deliveryProseReserve(a)}
+	if proseComplete {
+		out.ProseCallsReserved = 0
+	}
 	for _, r := range l.Visual.Records {
 		out.CaptureMSRemaining -= r.ElapsedMS
 		if !r.Overview && r.Attempted {
@@ -199,6 +202,10 @@ func (s *session) deliveryVisualAllowance(ctx context.Context, a domain.Article)
 	}
 	perCallMS := max(int64(45000), stats.ResponseMS/int64(max(1, stats.Calls)))
 	out.ProseMSReserved = int64(out.ProseCallsReserved) * perCallMS
+	if proseComplete {
+		// The article was already validated; reserve only the final comparison.
+		out.ProseMSReserved = deliveryFinalVisualTimeout.Milliseconds()
+	}
 	remainingMS := min(l.Budget.ActiveSeconds*1000-run.ActiveMS, time.Until(l.Budget.Deadline).Milliseconds())
 	switch {
 	case l.Visual.PixelsClosed || out.Usage.Images >= deliveryVisualImages || out.Usage.EstimatedTokens >= deliveryVisualTokens || out.Usage.Bytes >= deliveryVisualBytes:
@@ -266,13 +273,7 @@ func (s *session) scheduleFinalVisualPass(ctx context.Context) (bool, error) {
 		}
 	}
 	remainingImages := deliveryVisualImages - usage.Images
-	if len(frames) > remainingImages {
-		keep := remainingImages
-		if keep > 0 && s.deliveryFramesArePaired(frames[keep-1], frames[keep]) {
-			keep--
-		}
-		frames = frames[:keep]
-	}
+	frames = s.limitFinalVisualFrames(frames, remainingImages)
 	if len(frames) < 2 {
 		l.Visual.FinalGap = nil
 		return false, nil
@@ -282,6 +283,19 @@ func (s *session) scheduleFinalVisualPass(ctx context.Context) (bool, error) {
 	l.NextFrames = append([]string{}, frames...)
 	l.Feedback = domain.JSON(map[string]any{"visual_status": "unseen_overview", "action": "Judge the supplied pixels against the saved section briefs. Add useful grounded figures, request a bounded targeted view if needed, or finish immediately."})
 	return true, nil
+}
+
+func (s *session) limitFinalVisualFrames(frames []string, remainingImages int) []string {
+	if len(frames) > remainingImages {
+		keep := max(0, remainingImages)
+		// A gap comparison pairs the original with either later candidate;
+		// the two candidates do not have to be delivered as a pair.
+		if s.cp.ArticleLoop.Visual.FinalGap == nil && keep > 0 && s.deliveryFramesArePaired(frames[keep-1], frames[keep]) {
+			keep--
+		}
+		frames = frames[:keep]
+	}
+	return frames
 }
 
 // Only an explicit admission in an existing caption triggers this optional
@@ -314,7 +328,7 @@ func (s *session) captureFinalIncompleteFigure(ctx context.Context) (*deliveryFi
 			req := deliveryVisualRequest{Key: "final-gap:" + block.ID, SectionID: section.ID,
 				Question: "补看同一课件的完整状态，与原画面比较；只有同一页且内容更完整时才替换。",
 				StartMS:  start, EndMS: end, Count: 1, ActivityTitle: "补看未展开的课件"}
-			r, e := s.captureDeliveryVisual(ctx, "final-gap:"+block.ID, req, false)
+			r, e := s.captureDeliveryVisualForDraft(ctx, "final-gap:"+block.ID, req, false, true)
 			if e != nil {
 				return nil, nil, e
 			}
@@ -334,7 +348,7 @@ func (s *session) captureFinalIncompleteFigure(ctx context.Context) (*deliveryFi
 }
 
 func deliveryCaptionReportsIncomplete(caption string) bool {
-	for _, phrase := range []string{"尚未列出", "尚未显示", "尚未展示", "尚未出现", "尚未展开", "未列出", "未显示", "未展示", "未展开"} {
+	for _, phrase := range []string{"尚未列出", "尚未显示", "尚未展示", "尚未出现", "尚未展开", "尚未填入", "未列出", "未显示", "未展示", "未展开", "未填入"} {
 		if strings.Contains(caption, phrase) {
 			return true
 		}
@@ -513,6 +527,11 @@ func (s *session) deliveryVisualActivity(ctx context.Context, r deliveryVisualRe
 // ffmpeg charges the attempted work and skips it on takeover instead of opening
 // another search/retry loop. Operational fencing/cancellation still propagates.
 func (s *session) captureDeliveryVisual(ctx context.Context, key string, req deliveryVisualRequest, overview bool) (deliveryVisualRecord, error) {
+	completed := s.deliveryFinalGapRepair() && s.deliveryFinalInspectionActive()
+	return s.captureDeliveryVisualForDraft(ctx, key, req, overview, completed)
+}
+
+func (s *session) captureDeliveryVisualForDraft(ctx context.Context, key string, req deliveryVisualRequest, overview, proseComplete bool) (deliveryVisualRecord, error) {
 	r := deliveryVisualRecord{Operation: "article-visual:" + key, Goal: req.Key, SectionID: req.SectionID, Question: req.Question, Overview: overview, Status: "skipped", RequestedRange: &domain.Range{StartMS: req.StartMS, EndMS: req.EndMS}, ActivityTitle: deliveryVisualTitle(req)}
 	arguments := req
 	arguments.ActivityTitle = "" // Public wording cannot create another capture.
@@ -659,7 +678,7 @@ func (s *session) captureDeliveryVisual(ctx context.Context, key string, req del
 	if err != nil {
 		return r, err
 	}
-	a, err := s.deliveryVisualAllowance(ctx, draft.Article)
+	a, err := s.deliveryVisualAllowance(ctx, draft.Article, proseComplete)
 	if err != nil {
 		return r, err
 	}
@@ -946,7 +965,8 @@ func (s *session) placeDeliveryFigures(ctx context.Context, d *articleLoopDraft,
 			continue
 		}
 		b := built.Blocks[0]
-		if gapReplacement && (len(b.FrameIDs) != 1 || !slices.Contains(gap.CandidateFrames, b.FrameIDs[0])) {
+		pending := s.cp.ArticleLoop.Pending
+		if gapReplacement && (len(b.FrameIDs) != 1 || !slices.Contains(gap.CandidateFrames, b.FrameIDs[0]) || pending == nil || !slices.Contains(pending.Frames, b.FrameIDs[0])) {
 			receipt.FigureOmissions = append(receipt.FigureOmissions, "replacement must use one delivered follow-up candidate")
 			continue
 		}

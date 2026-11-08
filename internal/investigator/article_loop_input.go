@@ -365,7 +365,7 @@ func (s *session) prepareLoopCall(ctx context.Context) (*articleLoopCall, []*sch
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		allowance, err := s.deliveryVisualAllowance(ctx, draft.Article)
+		allowance, err := s.deliveryVisualAllowance(ctx, draft.Article, s.deliveryFinalGapRepair() && s.deliveryFinalInspectionActive())
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -524,7 +524,7 @@ func (s *session) loopInput(ctx context.Context, p articleLoopCall) ([]*schema.M
 	if s.cp.ExecutionContract.Version == domain.ArticleLoopV2 && p.Mode == "author" {
 		payload["visual_budget"] = map[string]any{"new_windows_remaining": max(0, loopExtraWindowLimit-len(l.InspectionKeys)), "minimum_figures": 0, "instruction": "Prefer complete supported prose. No useful illustration is a valid outcome; do not spend calls searching for decorative images."}
 		if s.deliveryVisuals() {
-			allowance, err := s.deliveryVisualAllowance(ctx, d.Article)
+			allowance, err := s.deliveryVisualAllowance(ctx, d.Article, s.deliveryFinalGapRepair() && s.deliveryFinalInspectionActive())
 			if err != nil {
 				return nil, err
 			}

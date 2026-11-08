@@ -1024,6 +1024,21 @@ func (s *session) saveLoopSections(ctx context.Context, key string, in loopSaveI
 			delete(d.Article.Citations, id)
 		}
 	}
+	if s.deliveryFinalGapRepair() && s.deliveryFinalInspectionActive() && len(in.FigurePlacements) > 0 {
+		// Optional figures must not replace a previously valid draft with one
+		// that fails global block, citation, or total image-size constraints.
+		if err := s.validateLoopArticle(ctx, d.Article, d); err != nil {
+			if ctx.Err() != nil {
+				return nil, false, ctx.Err()
+			}
+			if check := s.engine.Store.Check(ctx, s.claim); check != nil {
+				return nil, false, check
+			}
+			receipt.Accepted = nil
+			receipt.FigureOmissions = append(receipt.FigureOmissions, "optional figures omitted to preserve the valid draft")
+			return map[string]any{"version": saved.Version, "receipt": receipt, "noop": true}, false, nil
+		}
+	}
 	d.BatchReceipt = receipt
 	if len(domain.JSON(d)) > 512<<10 {
 		return map[string]any{"error": "resource_limit", "limit": "512 KiB retained draft; shorten/split without omitting required topics"}, false, nil
