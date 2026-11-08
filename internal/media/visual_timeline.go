@@ -197,7 +197,7 @@ func ScanVisualWindowFile(ctx context.Context, input string, startMS, endMS int6
 func scanVisualWindow(ctx context.Context, input string, startMS, endMS int64, run timelineCommand) ([]VisualCue, error) {
 	child, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	_, log, truncated, err := run(child, "ffmpeg", []string{"-nostdin", "-v", "info", "-threads", "2", "-ss", fmt.Sprintf("%.3f", float64(startMS)/1000), "-i", input, "-t", fmt.Sprintf("%.3f", float64(endMS-startMS)/1000), "-an", "-vf", "fps=2,scale=320:-2,scdet=t=0.1:sc_pass=1", "-filter_threads", "1", "-fps_mode", "passthrough", "-f", "null", "-"}, nil, 1024)
+	_, log, truncated, err := run(child, "ffmpeg", []string{"-nostdin", "-v", "info", "-threads", "2", "-ss", fmt.Sprintf("%.3f", float64(startMS)/1000), "-i", input, "-t", fmt.Sprintf("%.3f", float64(endMS-startMS)/1000), "-an", "-vf", "fps=2,scale=320:-2,scdet=t=0.1:sc_pass=1", "-filter_threads", "1", "-vsync", "0", "-f", "null", "-"}, nil, 1024)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -234,7 +234,7 @@ func scanVisualTimeline(ctx context.Context, input string, durationMS int64, wor
 	// Decoding only keyframes bounds CPU on long videos, but can miss cuts and
 	// all content between keyframes. Fixed-time anchors are independent of it.
 	scanCtx, cancel := context.WithTimeout(ctx, visualSceneDuration)
-	_, log, truncated, scanErr := run(scanCtx, "ffmpeg", []string{"-nostdin", "-v", "info", "-threads", "2", "-skip_frame", "nokey", "-i", input, "-an", "-vf", "scale=320:-2,scdet=t=0.1:sc_pass=1", "-filter_threads", "1", "-fps_mode", "passthrough", "-f", "null", "-"}, nil, 1024)
+	_, log, truncated, scanErr := run(scanCtx, "ffmpeg", []string{"-nostdin", "-v", "info", "-threads", "2", "-skip_frame", "nokey", "-i", input, "-an", "-vf", "scale=320:-2,scdet=t=0.1:sc_pass=1", "-filter_threads", "1", "-vsync", "0", "-f", "null", "-"}, nil, 1024)
 	cancel()
 	if ctx.Err() != nil {
 		return result, ctx.Err()
