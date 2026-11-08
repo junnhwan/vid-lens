@@ -1017,6 +1017,9 @@ func (s *session) loopInput(ctx context.Context, p articleLoopCall) ([]*schema.M
 		delete(payload, "original_identity_rule")
 		if budget, ok := payload["completion_budget"].(map[string]any); ok {
 			budget["instruction"] = "The complete prose and mind map are already saved. Inspect only the new pixels and section briefs. Add useful figures or finish; do not rewrite the article or reread the transcript."
+			if l.Visual.FinalGap != nil {
+				budget["instruction"] = "The complete prose is already saved. Compare the delivered original figure and new candidates; replace only the indicated figure if the candidate is the same page and more complete. Do not reread or rewrite the transcript."
+			}
 		}
 		if current, ok := payload["current_call"].(map[string]any); ok {
 			current["response_timeout_ms"] = deliveryFinalVisualTimeout.Milliseconds()

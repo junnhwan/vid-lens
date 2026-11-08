@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -32,10 +33,17 @@ func TestIncompleteFigureGetsBoundedPostDraftComparison(t *testing.T) {
 				}
 				var originals, pixels []any
 				var version int
+				var budget struct {
+					Instruction string `json:"instruction"`
+				}
 				_ = json.Unmarshal(p["visual_followup"], &followup)
 				_ = json.Unmarshal(p["originals"], &originals)
 				_ = json.Unmarshal(p["delivered_pixels"], &pixels)
 				_ = json.Unmarshal(p["draft_version"], &version)
+				_ = json.Unmarshal(p["completion_budget"], &budget)
+				if !strings.Contains(budget.Instruction, "Compare the delivered original figure") {
+					t.Error("comparison input does not ask to compare old and new pixels")
+				}
 				if len(originals) != 0 || len(pixels) < 2 || followup.Target.SectionID == "" || followup.Target.BlockID == "" || len(followup.Target.Candidates) == 0 {
 					t.Errorf("missing bounded comparison or resent transcript: target=%+v pixels=%d originals=%d", followup.Target, len(pixels), len(originals))
 					writeReviewWireArgs(w, loopFinishTool, loopFinishInput{ExpectedVersion: version})
