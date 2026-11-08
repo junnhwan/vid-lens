@@ -61,10 +61,11 @@ const ArticleDeliveryV15 = "delivery-first-2026-11-07-v15"
 const ArticleDeliveryV16 = "delivery-first-2026-11-07-v16"
 const ArticleDeliveryV17 = "delivery-first-2026-11-07-v17"
 const ArticleDeliveryV18 = "delivery-first-2026-11-07-v18"
-const CurrentArticleDelivery = ArticleDeliveryV18
+const ArticleDeliveryV19 = "delivery-first-2026-11-08-v19"
+const CurrentArticleDelivery = ArticleDeliveryV19
 
 func ArticleDeliveryPolicy(revision string) bool {
-	return revision == ArticleDeliveryV1 || revision == ArticleDeliveryV2 || revision == ArticleDeliveryV3 || revision == ArticleDeliveryV4 || revision == ArticleDeliveryV5 || revision == ArticleDeliveryV6 || revision == ArticleDeliveryV7 || revision == ArticleDeliveryV8 || revision == ArticleDeliveryV9 || revision == ArticleDeliveryV10 || revision == ArticleDeliveryV11 || revision == ArticleDeliveryV12 || revision == ArticleDeliveryV13 || revision == ArticleDeliveryV14 || revision == ArticleDeliveryV15 || revision == ArticleDeliveryV16 || revision == ArticleDeliveryV17 || revision == ArticleDeliveryV18
+	return revision == ArticleDeliveryV1 || revision == ArticleDeliveryV2 || revision == ArticleDeliveryV3 || revision == ArticleDeliveryV4 || revision == ArticleDeliveryV5 || revision == ArticleDeliveryV6 || revision == ArticleDeliveryV7 || revision == ArticleDeliveryV8 || revision == ArticleDeliveryV9 || revision == ArticleDeliveryV10 || revision == ArticleDeliveryV11 || revision == ArticleDeliveryV12 || revision == ArticleDeliveryV13 || revision == ArticleDeliveryV14 || revision == ArticleDeliveryV15 || revision == ArticleDeliveryV16 || revision == ArticleDeliveryV17 || revision == ArticleDeliveryV18 || revision == ArticleDeliveryV19
 }
 
 type ArticleAdvice struct {

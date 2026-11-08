@@ -118,6 +118,11 @@ func (s *session) validateArticleLoopState() error {
 	if l.Visual.FinalPassStarted && (!s.deliveryFinalInspection() || l.Visual.FinalPassStartSlot < 0 || l.Visual.FinalPassStartSlot > s.cp.Calls) {
 		return domain.Err(422, "INTERNAL_FAILURE", "补充画面阶段的调用账损坏。")
 	}
+	if gap := l.Visual.FinalGap; gap != nil {
+		if !s.deliveryFinalGapRepair() || !l.Visual.FinalPassStarted || gap.SectionID == "" || gap.BlockID == "" || gap.OldFrame == "" || len(gap.CandidateFrames) == 0 || len(gap.CandidateFrames) > 2 || !slices.Contains(l.Frames, gap.OldFrame) || slices.Contains(gap.CandidateFrames, gap.OldFrame) || slices.ContainsFunc(gap.CandidateFrames, func(id string) bool { return !slices.Contains(l.Frames, id) }) {
+			return domain.Err(422, "INTERNAL_FAILURE", "补充画面目标损坏。")
+		}
+	}
 	if l.ReviewSourceLimit < 0 {
 		return domain.Err(422, "INTERNAL_FAILURE", "文章核验工作范围损坏。")
 	}
@@ -162,7 +167,7 @@ func (s *session) initializeArticleLoop() {
 			s.cp.ArticleLoop.ReviewRevision = s.cp.ArticleDeliveryPolicy
 			s.cp.ArticleLoop.OutputTokens = min(s.profile.MaxOutputTokens, 8192)
 			s.cp.ArticleLoop.OutputSections = 2
-			if s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV9 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV10 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV11 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV12 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV13 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV14 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV15 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV16 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV17 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV18 {
+			if s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV9 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV10 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV11 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV12 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV13 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV14 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV15 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV16 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV17 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV18 || s.cp.ArticleDeliveryPolicy == domain.ArticleDeliveryV19 {
 				s.cp.ArticleLoop.OutputTokens = min(s.profile.MaxOutputTokens, 10000)
 				s.cp.ArticleLoop.OutputSections = deliveryBatchTarget(s.cp.ArticleLoop.OutputTokens)
 			}

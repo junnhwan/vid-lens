@@ -80,6 +80,14 @@ type deliveryVisualState struct {
 	FinalPassStartSlot int                    `json:"final_pass_start_slot,omitempty"`
 	FinalPassStop      string                 `json:"final_pass_stop,omitempty"`
 	RecoveryFrames     []string               `json:"recovery_frames,omitempty"`
+	FinalGap           *deliveryFinalGap      `json:"final_gap,omitempty"`
+}
+
+type deliveryFinalGap struct {
+	SectionID       string   `json:"section_id"`
+	BlockID         string   `json:"block_id"`
+	OldFrame        string   `json:"old_frame"`
+	CandidateFrames []string `json:"candidate_frames"`
 }
 
 type deliveryVisualAllowance struct {
@@ -95,7 +103,7 @@ type deliveryVisualAllowance struct {
 }
 
 func (s *session) deliveryVisuals() bool {
-	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV6 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV7 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV18)
+	return s.cp.ArticleLoop != nil && (s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV6 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV7 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV8 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV9 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV10 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV11 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV12 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV13 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV14 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV15 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV16 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV17 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV18 || s.cp.ArticleLoop.ReviewRevision == domain.ArticleDeliveryV19)
 }
 
 // A syntactically valid prose save survives a malformed optional sidecar.
@@ -208,7 +216,7 @@ func (s *session) deliveryVisualAllowance(ctx context.Context, a domain.Article)
 }
 
 func deliveryVisualLimits(revision string) (int, int) {
-	if revision == domain.ArticleDeliveryV8 || revision == domain.ArticleDeliveryV9 || revision == domain.ArticleDeliveryV10 || revision == domain.ArticleDeliveryV11 || revision == domain.ArticleDeliveryV12 || revision == domain.ArticleDeliveryV13 || revision == domain.ArticleDeliveryV14 || revision == domain.ArticleDeliveryV15 || revision == domain.ArticleDeliveryV16 || revision == domain.ArticleDeliveryV17 || revision == domain.ArticleDeliveryV18 {
+	if revision == domain.ArticleDeliveryV8 || revision == domain.ArticleDeliveryV9 || revision == domain.ArticleDeliveryV10 || revision == domain.ArticleDeliveryV11 || revision == domain.ArticleDeliveryV12 || revision == domain.ArticleDeliveryV13 || revision == domain.ArticleDeliveryV14 || revision == domain.ArticleDeliveryV15 || revision == domain.ArticleDeliveryV16 || revision == domain.ArticleDeliveryV17 || revision == domain.ArticleDeliveryV18 || revision == domain.ArticleDeliveryV19 {
 		// The physical-image, elapsed-time and prose reserves remain unchanged.
 		return 8, 24
 	}
@@ -224,7 +232,7 @@ func (s *session) scheduleFinalVisualPass(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 	frames := deliveryFinalOverviewFrames(l.Visual.Records, l.Frames, l.SeenFrames)
-	if len(frames) < 2 {
+	if len(frames) < 2 && !s.deliveryFinalGapRepair() {
 		return false, nil
 	}
 	stats, err := s.engine.Store.ModelExecution(ctx, s.claim.Run.ID)
@@ -247,6 +255,16 @@ func (s *session) scheduleFinalVisualPass(ctx context.Context) (bool, error) {
 	if remainingMS < min(int64(180000), max(int64(60000), averageMS))+10000 {
 		return false, nil
 	}
+	if s.deliveryFinalGapRepair() && remainingMS >= deliveryFinalVisualTimeout.Milliseconds()+deliveryVisualAttemptMS+10000 {
+		gap, candidates, e := s.captureFinalIncompleteFigure(ctx)
+		if e != nil {
+			return false, e
+		}
+		if gap != nil && len(candidates) > 0 {
+			l.Visual.FinalGap = gap
+			frames = append([]string{gap.OldFrame}, candidates...)
+		}
+	}
 	remainingImages := deliveryVisualImages - usage.Images
 	if len(frames) > remainingImages {
 		keep := remainingImages
@@ -256,13 +274,83 @@ func (s *session) scheduleFinalVisualPass(ctx context.Context) (bool, error) {
 		frames = frames[:keep]
 	}
 	if len(frames) < 2 {
+		l.Visual.FinalGap = nil
 		return false, nil
 	}
 	l.Visual.FinalPassStarted = true
 	l.Visual.FinalPassStartSlot = s.cp.Calls
 	l.NextFrames = append([]string{}, frames...)
-	l.Feedback = domain.JSON(map[string]any{"visual_status": "unseen_overview", "action": "Judge only these new pixels against the saved section briefs. Add useful grounded figures, request a bounded targeted view if needed, or finish immediately."})
+	l.Feedback = domain.JSON(map[string]any{"visual_status": "unseen_overview", "action": "Judge the supplied pixels against the saved section briefs. Add useful grounded figures, request a bounded targeted view if needed, or finish immediately."})
 	return true, nil
+}
+
+// Only an explicit admission in an existing caption triggers this optional
+// single target. The model must compare both actual pictures before replacing.
+func (s *session) captureFinalIncompleteFigure(ctx context.Context) (*deliveryFinalGap, []string, error) {
+	_, draft, err := s.loadLoopDraft(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, section := range draft.Article.Sections {
+		for _, block := range section.Blocks {
+			if block.Type != "figure" || len(block.FrameIDs) != 1 || !deliveryCaptionReportsIncomplete(block.Caption) {
+				continue
+			}
+			old, e := s.engine.Store.InternalFrame(ctx, s.claim, block.FrameIDs[0])
+			if e != nil {
+				if ctx.Err() != nil {
+					return nil, nil, ctx.Err()
+				}
+				if check := s.engine.Store.Check(ctx, s.claim); check != nil {
+					return nil, nil, check
+				}
+				continue
+			}
+			if old.TimeMS == nil || *old.TimeMS < 0 || *old.TimeMS+2000 >= s.snapshot.DurationMS {
+				continue
+			}
+			start := *old.TimeMS + 1000
+			end := min(*old.TimeMS+40000, s.snapshot.DurationMS)
+			req := deliveryVisualRequest{Key: "final-gap:" + block.ID, SectionID: section.ID,
+				Question: "补看同一课件的完整状态，与原画面比较；只有同一页且内容更完整时才替换。",
+				StartMS:  start, EndMS: end, Count: 1, ActivityTitle: "补看未展开的课件"}
+			r, e := s.captureDeliveryVisual(ctx, "final-gap:"+block.ID, req, false)
+			if e != nil {
+				return nil, nil, e
+			}
+			candidates := []string{}
+			for _, id := range r.Frames {
+				if id != old.ID {
+					candidates = appendUnique(candidates, id)
+				}
+			}
+			if len(candidates) == 0 {
+				return nil, nil, nil
+			}
+			return &deliveryFinalGap{SectionID: section.ID, BlockID: block.ID, OldFrame: old.ID, CandidateFrames: candidates}, candidates, nil
+		}
+	}
+	return nil, nil, nil
+}
+
+func deliveryCaptionReportsIncomplete(caption string) bool {
+	for _, phrase := range []string{"尚未列出", "尚未显示", "尚未展示", "尚未出现", "尚未展开", "未列出", "未显示", "未展示", "未展开"} {
+		if strings.Contains(caption, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *session) deliveryFinalGapHasComparison(frames []string) bool {
+	gap := s.cp.ArticleLoop.Visual.FinalGap
+	if gap == nil {
+		return true
+	}
+	if !slices.Contains(frames, gap.OldFrame) {
+		return false
+	}
+	return slices.ContainsFunc(gap.CandidateFrames, func(id string) bool { return slices.Contains(frames, id) })
 }
 
 func (s *session) continueFinalVisualPass(ctx context.Context) (bool, string, error) {
@@ -822,6 +910,12 @@ func (s *session) placeDeliveryFigures(ctx context.Context, d *articleLoopDraft,
 			continue
 		}
 		sec := &d.Article.Sections[index]
+		gap := s.cp.ArticleLoop.Visual.FinalGap
+		gapReplacement := s.deliveryFinalInspectionActive() && gap != nil
+		if gapReplacement && (id != gap.SectionID || placement.AfterBlockID != gap.BlockID) {
+			receipt.FigureOmissions = append(receipt.FigureOmissions, "optional comparison may replace only its target figure")
+			continue
+		}
 		position := len(sec.Blocks)
 		if placement.AfterBlockID != "" {
 			position = slices.IndexFunc(sec.Blocks, func(b domain.Block) bool { return b.ID == placement.AfterBlockID }) + 1
@@ -852,6 +946,10 @@ func (s *session) placeDeliveryFigures(ctx context.Context, d *articleLoopDraft,
 			continue
 		}
 		b := built.Blocks[0]
+		if gapReplacement && (len(b.FrameIDs) != 1 || !slices.Contains(gap.CandidateFrames, b.FrameIDs[0])) {
+			receipt.FigureOmissions = append(receipt.FigureOmissions, "replacement must use one delivered follow-up candidate")
+			continue
+		}
 		duplicate := false
 		for _, existing := range d.Article.Sections {
 			for _, old := range existing.Blocks {
@@ -864,8 +962,18 @@ func (s *session) placeDeliveryFigures(ctx context.Context, d *articleLoopDraft,
 			receipt.FigureOmissions = append(receipt.FigureOmissions, "figure already used")
 			continue
 		}
-		b.ID = "b_" + store.Hash(map[string]any{"section": id, "frames": b.FrameIDs})[:20]
-		sec.Blocks = slices.Insert(sec.Blocks, position, b)
+		if gapReplacement {
+			oldIndex := position - 1
+			if oldIndex < 0 || oldIndex >= len(sec.Blocks) || sec.Blocks[oldIndex].ID != gap.BlockID || sec.Blocks[oldIndex].Type != "figure" {
+				receipt.FigureOmissions = append(receipt.FigureOmissions, "target figure changed")
+				continue
+			}
+			b.ID = gap.BlockID
+			sec.Blocks[oldIndex] = b
+		} else {
+			b.ID = "b_" + store.Hash(map[string]any{"section": id, "frames": b.FrameIDs})[:20]
+			sec.Blocks = slices.Insert(sec.Blocks, position, b)
+		}
 		for ref, cit := range cits {
 			d.Article.Citations[ref] = cit
 		}

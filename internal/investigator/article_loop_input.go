@@ -370,6 +370,10 @@ func (s *session) prepareLoopCall(ctx context.Context) (*articleLoopCall, []*sch
 			return nil, nil, nil, err
 		}
 		p.OptionalVisualAllowed = domain.Ptr(allowance.Allowed)
+		if s.deliveryFinalInspectionActive() && l.Visual.FinalGap != nil {
+			// The targeted capture already happened; one comparison is enough.
+			p.OptionalVisualAllowed = domain.Ptr(false)
+		}
 		if s.deliveryFinalInspectionActive() && s.cp.Calls-l.Visual.FinalPassStartSlot >= deliveryFinalVisualCalls-1 {
 			p.OptionalVisualAllowed = domain.Ptr(false)
 		}
@@ -378,6 +382,9 @@ func (s *session) prepareLoopCall(ctx context.Context) (*articleLoopCall, []*sch
 	defer func() { s.articleCall = nil }()
 	for {
 		if s.deliveryFinalInspectionActive() && mode == "author" && len(p.Frames) == 0 {
+			return nil, nil, nil, errFinalVisualNoPixels
+		}
+		if s.deliveryFinalInspectionActive() && mode == "author" && !s.deliveryFinalGapHasComparison(p.Frames) {
 			return nil, nil, nil, errFinalVisualNoPixels
 		}
 		if (s.loopExecutableAuthorBudget() || s.deliveryNavigation()) && mode == "author" {
@@ -989,7 +996,21 @@ func (s *session) loopInput(ctx context.Context, p articleLoopCall) ([]*schema.M
 	if s.deliveryFinalInspectionActive() && p.Mode == "author" {
 		payload["current_article"] = deliveryVisualSectionBrief(d.Article)
 		payload["draft_context_complete"] = false
-		payload["visual_followup"] = map[string]any{"remaining_actions_including_this": max(1, deliveryFinalVisualCalls-(s.cp.Calls-l.Visual.FinalPassStartSlot)), "new_search_allowed": p.OptionalVisualAllowed != nil && *p.OptionalVisualAllowed}
+		followup := map[string]any{"remaining_actions_including_this": max(1, deliveryFinalVisualCalls-(s.cp.Calls-l.Visual.FinalPassStartSlot)), "new_search_allowed": p.OptionalVisualAllowed != nil && *p.OptionalVisualAllowed}
+		if gap := l.Visual.FinalGap; gap != nil {
+			aliases := []string{}
+			for _, id := range gap.CandidateFrames {
+				if i := slices.Index(l.Frames, id); i >= 0 && slices.Contains(p.Frames, id) {
+					aliases = append(aliases, fmt.Sprint("f", i+1))
+				}
+			}
+			oldAlias := ""
+			if i := slices.Index(l.Frames, gap.OldFrame); i >= 0 {
+				oldAlias = fmt.Sprint("f", i+1)
+			}
+			followup["target"] = map[string]any{"section_id": gap.SectionID, "block_id": gap.BlockID, "old_alias": oldAlias, "candidate_aliases": aliases}
+		}
+		payload["visual_followup"] = followup
 		delete(payload, "canonical_locations")
 		delete(payload, "mind_map_required")
 		delete(payload, "source_index")
@@ -1001,6 +1022,9 @@ func (s *session) loopInput(ctx context.Context, p articleLoopCall) ([]*schema.M
 			current["response_timeout_ms"] = deliveryFinalVisualTimeout.Milliseconds()
 		}
 		system = `正文和导图已完整保存。现在只判断本轮真实像素是否能帮助对应章节，不是重审正文。只按像素写图注，不推断图中未展示的内容；相邻候选需确认同页才比较完整度。已有配图标题可用于避免重复。若有用，用save_sections提交当前expected_version、sections:[]和figure_placements，图注及visible_facts只引用本轮实际fN；若没有有用画面，用finish_article立即结束。确有具体目标需要快速补看时可用view_frames，或在save_sections中附带visual_requests并设finish=false；最多还允许一次后续判断。不要重写章节、删除或排序正文，不要重读全文。`
+		if l.Visual.FinalGap != nil {
+			system = `正文已完整保存。当前配图的图注明确说内容尚未展开，请比较visual_followup.target.old_alias和candidate_aliases对应的真实像素。只有某张候选确为同一页、且比原图更完整并有助于章节时，用save_sections提交expected_version、sections:[]、figure_placements，其中section_id和after_block_id分别填target的section_id和block_id，figure仅引用选中的一张candidate_alias，按该帧写caption和visible_facts；系统会用新图替换原图。若不确定同页、未更完整或无帮助，直接finish_article保留原图。禁止改写正文、删章、重新搜索或引用未提供的像素。`
+		}
 		if p.OptionalVisualAllowed != nil && !*p.OptionalVisualAllowed {
 			system += "\n本轮是最后一次画面判断或截图预算已耗尽；只能使用本轮已交付的像素插图，或直接结束，不能再提出截图请求。"
 		}
