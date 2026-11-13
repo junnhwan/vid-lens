@@ -1,0 +1,140 @@
+import type { Concept, Stage } from "../domain/types"
+
+export const STAGES: Stage[] = ["基础", "核心", "组装", "现代改进"]
+
+export const CONCEPTS: Concept[] = [
+  {
+    id: "embed",
+    name: "词嵌入",
+    short: "嵌入",
+    en: "Embedding",
+    stage: "基础",
+    desc: "把每个 token 映射成一个高维向量，含义相近的词方向相近。",
+    aliases: ["嵌入", "embedding", "词向量", "embed"],
+  },
+  {
+    id: "why",
+    name: "为什么需要注意力",
+    short: "动机",
+    en: "Motivation",
+    stage: "基础",
+    desc: "一个词的含义取决于上下文，模型需要让每个词参考句中的其他词。",
+    aliases: ["为什么需要", "动机", "上下文", "context", "rnn"],
+  },
+  {
+    id: "qkv",
+    name: "Query · Key · Value",
+    short: "QKV",
+    en: "QKV",
+    stage: "核心",
+    desc: "每个词生成查询、键、值三个向量：查询去匹配键，匹配度决定取多少值。",
+    aliases: ["qkv", "q、k、v", "q/k/v", "q k v", "query", "key", "value", "查询", "键和值"],
+  },
+  {
+    id: "score",
+    name: "点积打分与 Softmax",
+    short: "打分",
+    en: "Scores & Softmax",
+    stage: "核心",
+    desc: "查询与键做点积得到相关度，经 softmax 归一化为注意力权重，再加权求和。",
+    aliases: ["softmax", "点积", "注意力权重", "打分", "相关度", "attention score", "权重"],
+  },
+  {
+    id: "scale",
+    name: "缩放因子 √dₖ",
+    short: "缩放",
+    en: "Scaling",
+    stage: "核心",
+    desc: "点积除以 √dₖ，避免维度大时数值过大、softmax 饱和。",
+    aliases: ["缩放", "根号", "√", "sqrt", "除以", "dk", "d_k", "scaled", "scale"],
+  },
+  {
+    id: "mask",
+    name: "因果掩码",
+    short: "掩码",
+    en: "Causal Mask",
+    stage: "核心",
+    desc: "生成时后面的词不能影响前面的词：把未来位置的分数设为 −∞ 再做 softmax。",
+    aliases: ["掩码", "mask", "因果", "tril", "看不到后面", "未来的词"],
+  },
+  {
+    id: "multi",
+    name: "多头注意力",
+    short: "多头",
+    en: "Multi-Head",
+    stage: "核心",
+    desc: "并行多组 Q/K/V，各自关注不同关系，结果拼接后再投影。",
+    aliases: ["多头", "multi-head", "multihead", "multi head", "注意力头"],
+  },
+  {
+    id: "pos",
+    name: "位置编码",
+    short: "位置",
+    en: "Positional Encoding",
+    stage: "核心",
+    desc: "注意力本身不区分顺序，需要把位置信息加入词向量。",
+    aliases: ["位置编码", "位置", "positional", "正弦", "sin", "cos", "词序", "顺序"],
+  },
+  {
+    id: "resid",
+    name: "残差与归一化",
+    short: "残差",
+    en: "Residual & Norm",
+    stage: "组装",
+    desc: "每个子层外包残差连接与 LayerNorm（或 RMSNorm），让深层网络可训练。",
+    aliases: ["残差", "residual", "layernorm", "层归一化", "归一化", "rmsnorm", "norm"],
+  },
+  {
+    id: "ffn",
+    name: "前馈网络 MLP",
+    short: "MLP",
+    en: "Feed-Forward",
+    stage: "组装",
+    desc: "注意力负责词与词交流，MLP 负责每个词各自加工，参数量占大头。",
+    aliases: ["前馈", "mlp", "ffn", "feed forward", "feedforward", "swiglu", "感知机"],
+  },
+  {
+    id: "cross",
+    name: "交叉注意力",
+    short: "交叉",
+    en: "Cross-Attention",
+    stage: "组装",
+    desc: "解码器的查询去看编码器的键和值，用于翻译这类两段序列的任务。",
+    aliases: ["交叉注意力", "cross", "编码器", "解码器", "encoder", "decoder"],
+  },
+  {
+    id: "rope",
+    name: "旋转位置编码 RoPE",
+    short: "RoPE",
+    en: "RoPE",
+    stage: "现代改进",
+    desc: "用旋转把位置写进 Q 与 K，使点积只依赖相对距离；LLaMA 等模型采用。",
+    aliases: ["rope", "旋转", "rotary", "相对位置"],
+  },
+  {
+    id: "kv",
+    name: "KV Cache",
+    short: "KV缓存",
+    en: "KV Cache",
+    stage: "现代改进",
+    desc: "生成时缓存已经算过的 K、V，避免每一步重复计算。",
+    aliases: ["kv cache", "kvcache", "kv缓存", "kv 缓存", "推理加速", "缓存"],
+  },
+  {
+    id: "gqa",
+    name: "分组查询注意力 GQA",
+    short: "GQA",
+    en: "GQA",
+    stage: "现代改进",
+    desc: "多个查询头共享一组 K/V，减小缓存显存，介于多头与多查询之间。",
+    aliases: ["gqa", "分组查询", "mqa", "grouped"],
+  },
+]
+
+export const CONCEPT_BY_ID: Record<string, Concept> = Object.fromEntries(
+  CONCEPTS.map((c) => [c.id, c]),
+)
+
+export function conceptOrder(id: string): number {
+  return CONCEPTS.findIndex((c) => c.id === id)
+}

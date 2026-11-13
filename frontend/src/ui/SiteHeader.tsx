@@ -139,6 +139,7 @@ export function SiteHeader({ onNew, onHistory }: { onNew?: () => void; onHistory
           <span className="wordmark-note">视频的另一种读法</span>
         </a>
         <nav className="site-nav" aria-label="主导航">
+          <a href="/preview/" title="多视频学习笔记本交互预览，使用演示数据">新版预览</a>
           <a href="/docs">使用文档</a>
           {onHistory ? (
             <a
